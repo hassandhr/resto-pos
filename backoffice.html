@@ -256,14 +256,14 @@ button.sync{border:0;background:transparent;padding:0;font:inherit;font-size:.75
 
 var MODE=window.KMODE||'pos',CC=window.CLOUD||null;
 var KEY=MODE==='bo'?'kioskpos_bo':'kioskpos_v1';
-var APP_VER=17,UI_KEY=MODE==='bo'?'kioskpos_ui_bo':'kioskpos_ui',SIZES=[{n:'Normal',s:1},{n:'Large',s:1.2},{n:'Extra large',s:1.4},{n:'Huge',s:1.6}],sizeIdx=0;
+var APP_VER=18,UI_KEY=MODE==='bo'?'kioskpos_ui_bo':'kioskpos_ui',SIZES=[{n:'Normal',s:1},{n:'Large',s:1.2},{n:'Extra large',s:1.4},{n:'Huge',s:1.6}],sizeIdx=0;
 function applySize(){document.documentElement.style.fontSize=(16*SIZES[sizeIdx].s)+'px'}
 var lastItemCat='';
 function saveUi(){try{localStorage.setItem(UI_KEY,JSON.stringify({size:sizeIdx,cat:lastItemCat}))}catch(e){}}
 function loadUi(){try{var u=JSON.parse(localStorage.getItem(UI_KEY)||'{}');if(u.size>=0&&u.size<SIZES.length)sizeIdx=u.size;if(typeof u.cat==='string')lastItemCat=u.cat}catch(e){}}
 function setSize(i){sizeIdx=i;applySize();saveUi()}
 loadUi();applySize();
-var S={store:'My Kiosk',rate:89500,cats:['Drinks','Cigarettes','Purchases'],items:[],sales:[],counter:0,purchases:[],pcounter:0,days:[],units:['pcs','kg','g','L','ml'],tabs:[],users:[],recov:'',term:false,catRev:0,dev:'',outDel:[],mnet:{}};
+var S={store:'My Kiosk',rate:89500,cats:['Drinks','Cigarettes','Purchases'],items:[],sales:[],counter:0,purchases:[],pcounter:0,days:[],units:['pcs','kg','g','L','ml'],tabs:[],users:[],recov:'',term:false,catRev:0,dev:'',outDel:[],mnet:{},adjusts:[],orders:[],acounter:0,ocounter:0};
 var cart={},cartOrder=[]; var curCat=null; var reportSel='open'; var curView='home';
 var activeTab=null,fastStash=null;
 var storageOK=true;
@@ -293,6 +293,7 @@ function initDb(){
 }
 function migrate(){
  if(!S.mnet)S.mnet={};
+ if(!S.adjusts)S.adjusts=[];if(!S.orders)S.orders=[];if(!S.acounter)S.acounter=0;if(!S.ocounter)S.ocounter=0;
  if(!S.purchases)S.purchases=[]; if(!S.pcounter)S.pcounter=0;
  if(!S.tabs)S.tabs=[];if(!S.users)S.users=[];if(S.recov===undefined)S.recov='';
  if(!S.days)S.days=[]; if(!S.units||!S.units.length)S.units=['pcs','kg','g','L','ml'];
@@ -508,7 +509,7 @@ function deviceDialog(){
 }
 
 /* ===== BACK OFFICE (owner): the cloud holds the master copy ===== */
-var boUsed={},boPSig={},boBusy=false,boAgain=false,boErr='',boLast=0,boTimer=null,boRanges=[],boMark=0,boFetchT=0,boGating=false,boFirst=true,boRep={from:'',to:''};
+var BO_COLL=['purchases','adjusts','orders'],boUsed={},boPSig={},boBusy=false,boAgain=false,boErr='',boLast=0,boTimer=null,boRanges=[],boMark=0,boFetchT=0,boGating=false,boFirst=true,boRep={from:'',to:''};
 function bosnap(){var o={};for(var k in S)o[k]=S[k];o.sales=[];return o}
 function boHash(t){var a=5381,b=52711,i;for(i=0;i<t.length;i++){a=((a<<5)+a+t.charCodeAt(i))>>>0;b=((b<<5)^b^t.charCodeAt(i))>>>0}return a.toString(36)+b.toString(36)+t.length}
 /* the catalog keeps the stock "as bought"; what is left = bought minus what the selling devices used */
@@ -545,8 +546,10 @@ function boMerge(rows){
 function boPush(){
  var sig=JSON.stringify(boCat()),h=boHash(sig),ch=Promise.resolve();
  if(h!==S.csig||!(S.catRev>0)){var rev=Date.now();ch=ch.then(function(){return fsSet('catalog/main',{rev:rev,upd:rev,json:sig})}).then(function(){S.catRev=rev;S.csig=h;save(true)})}
- S.purchases.forEach(function(p){var ps=JSON.stringify(p);if(boPSig[p.id]!==ps)ch=ch.then(function(){return fsSet('purchases/'+p.id,{ts:p.ts,json:ps})}).then(function(){boPSig[p.id]=ps})});
- Object.keys(boPSig).forEach(function(id){if(!S.purchases.some(function(p){return p.id===id}))ch=ch.then(function(){return fsDel('purchases/'+id)}).then(function(){delete boPSig[id]})});
+ BO_COLL.forEach(function(c){
+  S[c].forEach(function(p){var ps=JSON.stringify(p),k=c+'/'+p.id;if(boPSig[k]!==ps)ch=ch.then(function(){return fsSet(k,{ts:p.ts,json:ps})}).then(function(){boPSig[k]=ps})});
+  Object.keys(boPSig).forEach(function(k){if(k.indexOf(c+'/')===0&&!S[c].some(function(p){return c+'/'+p.id===k}))ch=ch.then(function(){return fsDel(k)}).then(function(){delete boPSig[k]})});
+ });
  S.sales.forEach(function(s){if((s.pushed||0)<(s.ops||1))ch=ch.then(function(){return pushSaleOps(s)})});
  return ch;
 }
@@ -573,10 +576,13 @@ function boSync(manual){
  var nu={},cdoc=null;
  clToken().then(function(){return fsList('stock')}).then(function(rows){rows.forEach(function(r){nu[r.id]=r.f.used||0})})
  .then(function(){return fsGet('catalog/main')}).then(function(c){cdoc=c})
- .then(function(){return boFirst?fsList('purchases'):null}).then(function(rows){
-  if(!rows)return;
-  rows.forEach(function(r){try{var p=JSON.parse(r.f.json);boPSig[p.id]=r.f.json;if(!S.purchases.some(function(x){return x.id===p.id}))S.purchases.push(p);if(p.no>S.pcounter)S.pcounter=p.no}catch(e){}});
-  S.purchases.sort(function(a,b){return a.ts-b.ts||a.no-b.no});
+ .then(function(){return boFirst?Promise.all(BO_COLL.map(function(c){return fsList(c)})):null}).then(function(all){
+  if(!all)return;
+  var cn={purchases:'pcounter',adjusts:'acounter',orders:'ocounter'};
+  BO_COLL.forEach(function(c,ix){
+   all[ix].forEach(function(r){try{var p=JSON.parse(r.f.json);boPSig[c+'/'+p.id]=r.f.json;var ex=false;S[c].forEach(function(x){if(x.id===p.id)ex=true});if(!ex)S[c].push(p);if(p.no>(S[cn[c]]||0))S[cn[c]]=p.no}catch(e){}});
+   S[c].sort(function(a,b){return a.ts-b.ts||a.no-b.no});
+  });
   boFirst=false;
  }).then(function(){
   var dirty=S.csig!==undefined&&boHash(JSON.stringify(boCat()))!==S.csig;
@@ -693,6 +699,123 @@ function boStart(){
  S.mnet=S.mnet||{};
  boSync(true);
  clearInterval(boStart.t);boStart.t=setInterval(function(){if(!document.hidden)boSync(false)},600000);
+}
+
+/* ===== STOCK COUNT / ADJUSTMENT ===== */
+function adjDialog(){
+ var st=S.items.filter(isBuyable).sort(function(a,b){return a.name.localeCompare(b.name)});
+ if(!st.length){toast('Add a stock item first');return}
+ var h='<h3>Stock count</h3><div class="note" style="margin:0 0 0.625rem">Type what you really counted. Leave a line empty if it did not change. The difference is saved as an adjustment.</div>'+
+  '<div class="row" style="margin-bottom:0.625rem"><select id="adR" style="flex:1;min-width:9rem"><option>Stock count</option><option>Damaged or expired</option><option>Lost or missing</option><option>Other</option></select><input id="adN" placeholder="Note (optional)" style="flex:2;min-width:9rem"></div>'+
+  '<div class="tbl"><table><thead><tr><th>Item</th><th class="r">In system</th><th class="r">Counted</th></tr></thead><tbody>'+
+  st.map(function(i,k){return '<tr><td>'+esc(i.name)+'</td><td class="r">'+fmtN(r3(i.stock/fct(i)))+' '+esc(buyU(i))+'</td><td class="r"><input id="adq'+k+'" type="number" inputmode="decimal" step="any" min="0" style="width:6rem" aria-label="Counted '+esc(i.name)+'"></td></tr>'}).join('')+
+  '</tbody></table></div><div class="row" style="margin-top:0.875rem"><button class="btn" id="adSave" style="flex:1">Save adjustment</button><button class="btn sec" id="adNo">Cancel</button></div>';
+ openModal(h,true);
+ $('adNo').onclick=closeModal;
+ $('adSave').onclick=function(){
+  var recs=[],reason=$('adR').value,note=$('adN').value.trim();
+  st.forEach(function(i,k){
+   var v=$('adq'+k).value;if(v==='')return;
+   var c=parseFloat(v);if(isNaN(c)||c<0)return;
+   var nb=r3(c*fct(i)),diff=r3(nb-i.stock);
+   if(Math.abs(diff)<0.0005)return;
+   recs.push({i:i,nb:nb,diff:diff});
+  });
+  if(!recs.length){toast('Nothing changed');return}
+  S.acounter=(S.acounter||0)+1;var no=S.acounter,ts=Date.now();
+  recs.forEach(function(r){
+   S.adjusts.push({id:uid(),no:no,ts:ts,itemId:r.i.id,name:r.i.name,unit:r.i.unit,buyUnit:buyU(r.i),factor:fct(r.i),before:r.i.stock,after:r.nb,diff:r.diff,cost:r.i.cost||0,reason:reason,note:note});
+   r.i.stock=r.nb;r.i.track=true;
+  });
+  save();closeModal();refresh();toast('Adjustment saved ('+recs.length+' item'+(recs.length>1?'s':'')+')');
+ };
+}
+function adjCard(){
+ var h='<div class="card"><h3>Stock adjustments</h3>';
+ var l=S.adjusts.slice().sort(function(a,b){return b.ts-a.ts});
+ if(!l.length)return h+'<div style="color:var(--mute)">None yet. Tap “Stock count” when you count the shelf, or when something is damaged or lost.</div></div>';
+ var n=new Date(),m0=new Date(n.getFullYear(),n.getMonth(),1).getTime(),mv=0;
+ l.forEach(function(a){if(a.ts>=m0)mv+=a.diff*(a.cost||0)});
+ h+='<div class="note" style="margin:0 0 0.5rem">This month: '+(mv<0?'<b class="neg">−'+money(-mv)+'</b> of stock lost':'<b>+'+money(mv)+'</b> of stock added')+' (at cost).</div><div class="tbl"><table><thead><tr><th>Date</th><th>Item</th><th class="r">Before → after</th><th class="r">Change</th><th class="r">Value</th></tr></thead><tbody>'+
+  l.slice(0,40).map(function(a){var f=a.factor>0?a.factor:1,u=esc(a.buyUnit||a.unit),v=a.diff*(a.cost||0);return '<tr><td style="white-space:nowrap">'+dkey(a.ts)+'</td><td>'+esc(a.name)+'<div class="note" style="margin:0">'+esc(a.reason||'')+(a.note?' · '+esc(a.note):'')+'</div></td><td class="r">'+fmtN(r3(a.before/f))+' → '+fmtN(r3(a.after/f))+' '+u+'</td><td class="r'+(a.diff<0?' neg':'')+'">'+(a.diff>0?'+':'')+fmtN(r3(a.diff/f))+'</td><td class="r">'+(v<0?'−':'')+money(Math.abs(v))+'</td></tr>'}).join('')+'</tbody></table></div></div>';
+ return h;
+}
+
+/* ===== PURCHASE ORDERS ===== */
+var oDraft=null;
+function findOrder(id){for(var k=0;k<S.orders.length;k++)if(S.orders[k].id===id)return S.orders[k];return null}
+function ordNo(o){return 'PO'+pad(o.no,4)}
+function ordStat(o){return o.status==='open'?'<b style="color:var(--accent)">Open</b>':(o.status==='received'?'Received':'<span style="color:var(--mute)">Cancelled</span>')}
+function ordersCard(){
+ var h='<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:0.625rem"><h3 style="margin:0">Purchase orders</h3><button class="btn" id="newOrder">+ New order</button></div>';
+ if(!S.orders.length)return h+'<div style="color:var(--mute)">Orders you send to a supplier before the goods arrive. When the goods arrive, open the order and tap Receive to turn it into a purchase invoice.</div></div>';
+ var l=S.orders.slice().sort(function(a,b){var x=a.status==='open'?0:1,y=b.status==='open'?0:1;return x-y||b.ts-a.ts});
+ return h+'<div class="tbl"><table><thead><tr><th>#</th><th>Date</th><th>Supplier</th><th>Items</th><th>Status</th><th></th></tr></thead><tbody>'+
+  l.slice(0,30).map(function(o){return '<tr><td>'+ordNo(o)+'</td><td style="white-space:nowrap">'+dkey(o.ts)+'</td><td>'+(o.supplier?esc(o.supplier):'<span style="color:var(--mute)">-</span>')+'</td><td style="min-width:9rem">'+esc(o.lines.map(function(x){return fmtN(x.qty)+' '+x.unit+' '+x.name}).join(', '))+'</td><td>'+ordStat(o)+'</td><td class="r"><button class="btn sec sm" data-ov="'+o.id+'">Open</button></td></tr>'}).join('')+'</tbody></table></div></div>';
+}
+function wireOrders(){
+ $('newOrder').onclick=orderDialog;
+ $('purchasesView').querySelectorAll('[data-ov]').forEach(function(b){b.onclick=function(){viewOrder(b.dataset.ov)}});
+}
+function orderDialog(){
+ if(!S.items.filter(isBuyable).length){toast('Add a stock item first in the Stock tab');return}
+ var l0=newLine();oDraft={supplier:'',note:'',lines:[{itemId:l0.itemId,u:l0.u,qty:''}]};
+ renderOrder();
+}
+function renderOrder(){
+ var d=oDraft;
+ var h='<h3>New purchase order</h3><div class="f"><label for="oSup">Supplier (optional)</label><input id="oSup" autocomplete="off" value="'+esc(d.supplier)+'"><div class="sugs" id="oSupBox" hidden></div></div>';
+ d.lines.forEach(function(l,i){
+  h+='<div class="pline"><div class="row"><select id="oItem'+i+'">'+itemOptions(l.itemId)+'</select><select id="oUn'+i+'" aria-label="Unit" style="flex:none;width:5.75rem">'+unitOpts(l)+'</select>'+(d.lines.length>1?'<button class="btn bad sm" data-odel="'+i+'">✕</button>':'')+'</div>'+
+  '<div class="f" style="margin:0.5rem 0 0"><label for="oq'+i+'">Quantity to order <span>('+esc(l.u)+')</span></label><input id="oq'+i+'" type="number" inputmode="decimal" step="any" min="0" value="'+esc(l.qty)+'"></div></div>';
+ });
+ h+='<button class="btn sec sm" id="oAdd">+ Add another item</button><div class="f" style="margin-top:0.75rem"><label for="oNote">Note (optional)</label><input id="oNote" value="'+esc(d.note)+'" placeholder="e.g. deliver before 10 am"></div>'+
+  '<div class="row" style="margin-top:0.875rem"><button class="btn" id="oSave" style="flex:1">Save order</button><button class="btn sec" id="oNo" style="flex:1">Cancel</button></div>';
+ openModal(h,true);
+ $('oSup').oninput=function(){d.supplier=this.value};supPicker('oSup');
+ $('oNote').oninput=function(){d.note=this.value};
+ $('oNo').onclick=closeModal;
+ $('oAdd').onclick=function(){var n=newLine();d.lines.push({itemId:n.itemId,u:n.u,qty:''});renderOrder()};
+ $('modal').querySelectorAll('[data-odel]').forEach(function(b){b.onclick=function(){d.lines.splice(+b.dataset.odel,1);renderOrder()}});
+ d.lines.forEach(function(l,i){
+  $('oItem'+i).onchange=function(){var it=findItem(this.value);l.itemId=this.value;l.u=it?buyU(it):'pcs';renderOrder()};
+  $('oUn'+i).onchange=function(){l.u=this.value};
+  $('oq'+i).oninput=function(){l.qty=this.value};
+ });
+ $('oSave').onclick=function(){
+  var lines=[];
+  d.lines.forEach(function(l){var q=num(l.qty),it=findItem(l.itemId);if(q>0&&it)lines.push({itemId:it.id,name:it.name,unit:l.u||buyU(it),qty:q})});
+  if(!lines.length){toast('Enter a quantity for at least one item');return}
+  S.ocounter=(S.ocounter||0)+1;
+  var o={id:uid(),no:S.ocounter,ts:Date.now(),supplier:d.supplier.trim(),note:d.note.trim(),status:'open',lines:lines};
+  S.orders.push(o);save();refresh();viewOrder(o.id);
+ };
+}
+function orderText(o){
+ var t='Purchase order '+ordNo(o)+' - '+(S.store||'')+'\nDate: '+dkey(o.ts)+(o.supplier?'\nSupplier: '+o.supplier:'')+'\n\n';
+ o.lines.forEach(function(l){t+='- '+fmtN(l.qty)+' '+l.unit+' '+l.name+'\n'});
+ if(o.note)t+='\n'+o.note+'\n';
+ return t;
+}
+function viewOrder(id){
+ var o=findOrder(id);if(!o)return;
+ var h='<div class="receipt"><h2>Purchase order '+ordNo(o)+'</h2><div class="c">'+fmtDT(o.ts)+(o.supplier?'<br>'+esc(o.supplier):'')+'<br>'+(o.status==='open'?'Open':(o.status==='received'?'Received '+fmtDT(o.recvTs||o.ts):'Cancelled'))+'</div><hr>';
+ o.lines.forEach(function(l){h+='<div class="l"><span>'+fmtN(l.qty)+' '+esc(l.unit)+' × '+esc(l.name)+'</span><span></span></div>'});
+ if(o.note)h+='<hr><div class="c">'+esc(o.note)+'</div>';
+ h+='</div><div class="row" style="margin-top:1rem">'+(o.status==='open'?'<button class="btn" id="ovRecv" style="flex:1">Receive goods</button><button class="btn sec" id="ovCopy">Copy text</button>':'<button class="btn sec" id="ovCopy">Copy text</button>')+'</div><div class="row" style="margin-top:0.5rem">'+(o.status==='open'?'<button class="btn bad sm" id="ovCancel">Cancel order</button>':'')+'<button class="btn bad sm" id="ovDel">Delete</button><button class="btn sec" id="ovClose" style="flex:1">Close</button></div>';
+ openModal(h);
+ $('ovClose').onclick=closeModal;
+ $('ovCopy').onclick=function(){showText('Order text for '+ordNo(o),orderText(o),'Tap Copy and paste it into WhatsApp or a message to the supplier.')};
+ if($('ovRecv'))$('ovRecv').onclick=function(){receiveOrder(o.id)};
+ if($('ovCancel'))$('ovCancel').onclick=function(){ask('Cancel order '+ordNo(o)+'?','Cancel order',function(){o.status='cancelled';save();closeModal();refresh()},function(){viewOrder(id)})};
+ $('ovDel').onclick=function(){ask('Delete order '+ordNo(o)+'? This does not change your stock.','Delete order',function(){S.orders=S.orders.filter(function(x){return x.id!==o.id});save();closeModal();refresh()},function(){viewOrder(id)})};
+}
+function receiveOrder(id){
+ var o=findOrder(id);if(!o)return;
+ var lines=[];o.lines.forEach(function(l){var it=findItem(l.itemId);if(it)lines.push({itemId:it.id,u:l.unit,qty:l.qty,unit:'',total:''})});
+ if(!lines.length){toast('The items of this order no longer exist');return}
+ pDraft={supplier:o.supplier,date:today(),lines:lines,orderId:o.id};
+ renderPurchase();
 }
 
 /* USERS, LOCK SCREEN, ROLES */
@@ -1137,7 +1260,7 @@ function renderStock(){
  var stock=S.items.filter(function(i){return i.kind==='stock'}).sort(function(a,b){return a.name.localeCompare(b.name)});
  var val=0,out=0;stock.forEach(function(i){val+=Math.max(i.stock,0)*(i.cost||0);if(i.stock<=0)out++});
  var h='<div class="stats"><div class="stat"><small>Stock items</small><div>'+stock.length+'</div></div><div class="stat"><small>Stock value at cost</small><div>'+money(val)+'</div></div><div class="stat"><small>Out of stock</small><div'+(out?' class="neg" style="font-size:1.625rem"':'')+'>'+out+'</div></div></div>';
- h+='<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:0.5rem"><h3 style="margin:0">Stock items</h3><button class="btn" id="newStock">+ Add stock item</button></div>';
+ h+='<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:0.5rem"><h3 style="margin:0">Stock items</h3><span class="row"><button class="btn sec" id="newCount">Stock count</button><button class="btn" id="newStock">+ Add stock item</button></span></div>';
  if(!stock.length){h+='<div style="color:var(--mute)">No stock items yet. Add what you buy from your suppliers, for example coffee beans or water. Then record what you buy in the Purchases tab. Stock items are only used on purchase invoices and in recipes, so they never appear on the Sale screen.</div>'}
  else{
   h+='<div class="tbl"><table><thead><tr><th>Item</th><th>Supplier</th><th class="r">In stock</th><th class="r">Cost each</th><th></th></tr></thead><tbody>';
@@ -1147,8 +1270,9 @@ function renderStock(){
   h+='</tbody></table></div><div class="note">Quantities and costs update when you save a purchase invoice in the Purchases tab. Each sale takes the recipe amounts out of stock. Cost each is the average of your purchases. Set up what you sell, and its recipe, in the Items tab.</div>';
  }
  h+='</div>';
+ h+=adjCard();
  $('stockView').innerHTML=h;
- $('newStock').onclick=function(){editStock(null)};
+ $('newStock').onclick=function(){editStock(null)};$('newCount').onclick=adjDialog;
  $('stockView').querySelectorAll('[data-e]').forEach(function(b){b.onclick=function(){editStock(b.dataset.e)}});
 }
 function editStock(id){
@@ -1227,12 +1351,12 @@ function filteredPurchases(){
  });
 }
 function renderPurchases(){
- var h='<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:0.625rem"><h3 style="margin:0">Purchase invoices</h3><button class="btn" id="newPurchase">+ New purchase invoice</button></div>'+
+ var h=ordersCard()+'<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:0.625rem"><h3 style="margin:0">Purchase invoices</h3><button class="btn" id="newPurchase">+ New purchase invoice</button></div>'+
  '<div class="row"><input id="fQ" type="search" placeholder="Search supplier or item" value="'+esc(pFilter.q)+'" style="flex:1;min-width:11.25rem"><label class="note" style="margin:0" for="fFrom">From</label><input type="date" id="fFrom" value="'+esc(pFilter.from)+'"><label class="note" style="margin:0" for="fTo">To</label><input type="date" id="fTo" value="'+esc(pFilter.to)+'"><button class="btn sec sm" id="fClear">Clear</button></div></div>'+
  '<div id="pStats"></div><div class="card" id="pList"></div>'+
  '<div class="card"><div class="note" style="margin:0 0 0.625rem">Every purchase invoice is saved on this iPad until you delete it, and it is included when you make a backup.</div><button class="btn sec sm" id="pCsv">Purchases as CSV</button></div>';
  $('purchasesView').innerHTML=h;
- $('newPurchase').onclick=purchaseDialog;
+ $('newPurchase').onclick=purchaseDialog;wireOrders();
  $('fQ').oninput=function(){pFilter.q=this.value;drawPList()};
  $('fFrom').onchange=function(){pFilter.from=this.value;drawPList()};
  $('fTo').onchange=function(){pFilter.to=this.value;drawPList()};
@@ -1268,7 +1392,7 @@ function itemOptions(sel){
 }
 function renderPurchase(){
  var d=pDraft;
- var h='<h3>New purchase invoice</h3><div class="row" style="margin-bottom:0.75rem"><input id="pSup" placeholder="Supplier (optional)" autocomplete="off" value="'+esc(d.supplier)+'" style="flex:1;min-width:9.375rem"><input type="date" id="pDate" value="'+d.date+'"></div><div class="sugs" id="pSupBox" hidden style="margin:-0.375rem 0 0.75rem"></div>';
+ var h='<h3>New purchase invoice'+(d.orderId&&findOrder(d.orderId)?' · from '+ordNo(findOrder(d.orderId)):'')+'</h3><div class="row" style="margin-bottom:0.75rem"><input id="pSup" placeholder="Supplier (optional)" autocomplete="off" value="'+esc(d.supplier)+'" style="flex:1;min-width:9.375rem"><input type="date" id="pDate" value="'+d.date+'"></div><div class="sugs" id="pSupBox" hidden style="margin:-0.375rem 0 0.75rem"></div>';
  d.lines.forEach(function(l,i){
   h+='<div class="pline"><div class="row"><select id="pItem'+i+'">'+itemOptions(l.itemId)+'</select><select id="pun'+i+'" aria-label="Unit" style="flex:none;width:5.75rem">'+unitOpts(l)+'</select>'+(d.lines.length>1?'<button class="btn bad sm" data-pdel="'+i+'">✕</button>':'')+'</div>'+
   '<div class="pgrid"><div class="f"><label for="pq'+i+'">Quantity <span id="pu'+i+'"></span></label><input id="pq'+i+'" type="number" inputmode="decimal" step="any" min="0" value="'+esc(l.qty)+'"></div>'+
@@ -1328,6 +1452,7 @@ function savePurchase(){
  });
  S.pcounter++;
  S.purchases.push({id:uid(),no:S.pcounter,ts:dateToTs(d.date),supplier:d.supplier.trim(),lines:lines,total:Math.round(sum*100)/100,rate:S.rate});
+ if(d.orderId){var oo=findOrder(d.orderId);if(oo){oo.status='received';oo.recvTs=Date.now();oo.purchaseId=S.purchases[S.purchases.length-1].id}}
  save();closeModal();refresh();toast('Purchase saved. Stock updated.');
 }
 function viewPurchase(id){
