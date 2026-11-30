@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // === CHANGE THE OWNER HERE (the only place) ===
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email in ['saadfarran89@gmail.com'];
+    }
+    function isPos() {
+      return request.auth != null
+        && request.auth.token.email == 'pos1restocafe@gmail.com';
+    }
+
+    // Menu, prices, users: selling devices can only read; the owner edits.
+    match /catalog/{doc} {
+      allow read: if isOwner() || isPos();
+      allow write: if isOwner();
+    }
+
+    // Data the selling devices send.
+    match /sales/{doc}   { allow read, write: if isOwner() || isPos(); }
+    match /events/{doc}  { allow read, create: if isOwner() || isPos(); }
+    match /stock/{doc}   { allow read, write: if isOwner() || isPos(); }
+    match /days/{doc}    { allow read, write: if isOwner() || isPos(); }
+    match /devices/{doc} { allow read, write: if isOwner() || isPos(); }
+
+    // Everything else: owner only.
+    match /{document=**} {
+      allow read, write: if isOwner();
+    }
+  }
+}
