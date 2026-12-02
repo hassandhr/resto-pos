@@ -227,6 +227,12 @@ body.bo .app{margin-left:15.5rem}
  body.bo.sideopen #sideScrim{display:block}
  body.bo #menuBtn{display:inline-block}
 }
+.pfgrid{display:grid;grid-template-columns:1fr 1fr;gap:0.75rem}
+@media(max-width:800px){.pfgrid{grid-template-columns:1fr}}
+.pftool{display:flex;flex-wrap:wrap;gap:0.75rem;align-items:flex-end;margin-bottom:0.5rem}.pftool .f{margin:0;position:relative}.pftool .f:first-child{flex:1;min-width:12rem}
+.pfgrid .f,.pftool .f{display:flex;flex-direction:column;align-items:stretch;gap:0.25rem}.pfgrid .f label,.pftool .f label{margin:0}.pfgrid .f input,.pftool .f>input{width:100%}.pftool .f .row input{flex:1}
+.pft table{min-width:46rem}.pft input,.pft select{width:100%;min-width:4.25rem;padding:0.4rem 0.5rem;font-size:0.9375rem}.pft td{vertical-align:top;padding:0.375rem 0.25rem}
+.pftot .l{display:flex;justify-content:space-between;padding:0.3125rem 0}.pftot .tot{border-top:1px solid var(--line);margin-top:0.25rem;font-size:1.25rem}
 </style>
 </head>
 <body>
@@ -286,7 +292,7 @@ body.bo .app{margin-left:15.5rem}
 
 var MODE=window.KMODE||'pos',CC=window.CLOUD||null;
 var KEY=MODE==='bo'?'kioskpos_bo':'kioskpos_v1';
-var APP_VER=19,UI_KEY=MODE==='bo'?'kioskpos_ui_bo':'kioskpos_ui',SIZES=[{n:'Normal',s:1},{n:'Large',s:1.2},{n:'Extra large',s:1.4},{n:'Huge',s:1.6}],sizeIdx=0;
+var APP_VER=21,UI_KEY=MODE==='bo'?'kioskpos_ui_bo':'kioskpos_ui',SIZES=[{n:'Normal',s:1},{n:'Large',s:1.2},{n:'Extra large',s:1.4},{n:'Huge',s:1.6}],sizeIdx=0;
 function applySize(){document.documentElement.style.fontSize=(16*SIZES[sizeIdx].s)+'px'}
 var lastItemCat='';
 function saveUi(){try{localStorage.setItem(UI_KEY,JSON.stringify({size:sizeIdx,cat:lastItemCat}))}catch(e){}}
@@ -844,8 +850,9 @@ function receiveOrder(id){
  var o=findOrder(id);if(!o)return;
  var lines=[];o.lines.forEach(function(l){var it=findItem(l.itemId);if(it)lines.push({itemId:it.id,u:l.unit,qty:l.qty,unit:'',total:''})});
  if(!lines.length){toast('The items of this order no longer exist');return}
- pDraft={supplier:o.supplier,date:today(),lines:lines,orderId:o.id};
- renderPurchase();
+ var nf=pfNew();nf.supplier=o.supplier||'';nf.orderId=o.id;
+ lines.forEach(function(l){nf.lines.push({itemId:l.itemId,u:l.u,qty:String(l.qty),price:'',disc:'',amt:'',exp:''})});
+ closeModal();pForm=nf;refresh();var v=$('purchasesView');if(v)v.scrollTop=0;
 }
 
 /* ===== BACK OFFICE LAYOUT: left menu + home tiles ===== */
@@ -932,11 +939,146 @@ function renderBoHome(){
  $('homeView').querySelectorAll('[data-go]').forEach(function(b){b.onclick=function(){boGo(b.dataset.go,b.dataset.p,b.dataset.a)}});
 }
 
+function rr(x){return Math.round(x*100)/100}
+/* ===== PURCHASE INVOICE FORM (full page, like a back-office invoice) ===== */
+var pForm=null;
+function pfNew(){return {supplier:'',date:today(),delivery:today(),inv:'',note:'',dtype:'none',dval:'',vat:'',freight:'',other:'',custom:'',lines:[],orderId:null}}
+function pfLine(it){return {itemId:it.id,u:buyU(it),qty:'',price:'',disc:'',amt:'',exp:''}}
+function purchaseDialog(){
+ if(!S.items.filter(isBuyable).length){toast('Add a stock item first in the Stock tab');return}
+ pForm=pfNew();refresh();var v=$('purchasesView');if(v)v.scrollTop=0;
+}
+function pfAmt(l){var q=num(l.qty);if(l.amt!=='')return num(l.amt);if(l.price!=='')return rr(q*num(l.price)*(1-num(l.disc)/100));return 0}
+function pfCalc(){
+ var f=pForm,sub=0,qty=0;
+ f.lines.forEach(function(l){sub+=pfAmt(l);qty+=num(l.qty)});
+ var d=f.dtype==='pct'?sub*num(f.dval)/100:(f.dtype==='amt'?num(f.dval):0);if(d>sub)d=sub;
+ var tx=sub-d,vat=tx*num(f.vat)/100,extra=num(f.freight)+num(f.other)+num(f.custom);
+ return {sub:sub,disc:d,vat:vat,extra:extra,total:tx+vat+extra,qty:qty,f:sub>0?(tx+extra)/sub:1};
+}
+function pfTotals(){
+ var c=pfCalc();
+ $('pfSub').textContent=money(c.sub);$('pfDisc').textContent=money(c.disc);$('pfVat').textContent=money(c.vat);$('pfExtra').textContent=money(c.extra);
+ $('pfTot').textContent=money(c.total);$('pfTotL').textContent=lbp(c.total);$('pfQty').textContent=fmtN(r3(c.qty));
+}
+function renderPurchaseForm(){
+ var f=pForm,ord=f.orderId?findOrder(f.orderId):null;
+ var h='<div class="row" style="justify-content:space-between;margin-bottom:0.75rem"><h3 style="margin:0">New purchase invoice'+(ord?' · from '+ordNo(ord):'')+'</h3><button class="btn sec" id="pfBack">← Back</button></div>';
+ h+='<div class="pfgrid"><div class="card"><h3>Supplier</h3><div class="f"><label for="pfSup">Purchased from</label><input id="pfSup" autocomplete="off" placeholder="Search or type the supplier" value="'+esc(f.supplier)+'"><div class="sugs" id="pfSupBox" hidden></div></div></div>'+
+  '<div class="card"><h3>Transaction</h3><div class="pgrid"><div class="f"><label for="pfDate">Date</label><input id="pfDate" type="date" value="'+esc(f.date)+'"></div><div class="f"><label for="pfDel">Delivery date</label><input id="pfDel" type="date" value="'+esc(f.delivery)+'"></div><div class="f"><label for="pfInv">Supplier invoice #</label><input id="pfInv" value="'+esc(f.inv)+'"></div></div><div class="f" style="margin:0.5rem 0 0"><label for="pfNote">Note</label><input id="pfNote" value="'+esc(f.note)+'"></div></div></div>';
+ h+='<div class="card"><h3>Details</h3><div class="pftool"><div class="f"><label for="pfQ">Add item</label><input id="pfQ" type="search" autocomplete="off" placeholder="🔍 Search items…"><div class="sugs" id="pfRes" hidden></div></div>'+
+  '<div class="f"><label for="pfDT">Invoice discount</label><div class="row"><select id="pfDT" style="flex:none;width:7rem"><option value="none">None</option><option value="pct">%</option><option value="amt">$ amount</option></select><input id="pfDV" type="number" inputmode="decimal" step="any" min="0" style="width:6rem" value="'+esc(f.dval)+'"></div></div>'+
+  '<div class="f"><label for="pfVatIn">VAT %</label><input id="pfVatIn" type="number" inputmode="decimal" step="any" min="0" style="width:6rem" value="'+esc(f.vat)+'"></div><div class="f"><label>&nbsp;</label><button class="btn sec" id="pfSupItems" type="button">Supplier items</button></div></div>';
+ if(!f.lines.length)h+='<div class="note" style="margin:0.75rem 0">No items yet. Search an item above, or tap “Supplier items” to add everything this supplier sells you.</div>';
+ else{
+  h+='<div class="tbl pft"><table><thead><tr><th>#</th><th>Item</th><th>Qty</th><th>Unit</th><th>Price / unit ($)</th><th>Disc. %</th><th>Amount ($)</th><th>Expiry date</th><th></th></tr></thead><tbody>';
+  f.lines.forEach(function(l,i){
+   h+='<tr><td>'+(i+1)+'</td><td style="min-width:8rem"><b>'+esc((findItem(l.itemId)||{}).name||'?')+'</b><div class="note" style="margin:0" id="pfc'+i+'"></div></td>'+
+    '<td><input id="pfq'+i+'" type="number" inputmode="decimal" step="any" min="0" value="'+esc(l.qty)+'"></td>'+
+    '<td><select id="pfu'+i+'" aria-label="Unit">'+unitOpts(l)+'</select></td>'+
+    '<td><input id="pfp'+i+'" type="number" inputmode="decimal" step="any" min="0" value="'+esc(l.price)+'"></td>'+
+    '<td><input id="pfd'+i+'" type="number" inputmode="decimal" step="any" min="0" max="100" value="'+esc(l.disc)+'"></td>'+
+    '<td><input id="pfa'+i+'" type="number" inputmode="decimal" step="any" min="0" value="'+esc(l.amt)+'"></td>'+
+    '<td><input id="pfx'+i+'" type="date" value="'+esc(l.exp)+'"></td><td><button class="btn bad sm" data-pfdel="'+i+'" aria-label="Remove">✕</button></td></tr>';
+  });
+  h+='</tbody></table></div>';
+ }
+ h+='</div><div class="pfgrid"><div class="card"><h3>Other costs</h3><div class="pgrid"><div class="f"><label for="pfFr">Freight ($)</label><input id="pfFr" type="number" inputmode="decimal" step="any" min="0" value="'+esc(f.freight)+'"></div><div class="f"><label for="pfOt">Other costs ($)</label><input id="pfOt" type="number" inputmode="decimal" step="any" min="0" value="'+esc(f.other)+'"></div><div class="f"><label for="pfCu">Customs ($)</label><input id="pfCu" type="number" inputmode="decimal" step="any" min="0" value="'+esc(f.custom)+'"></div></div><div class="note" style="margin:0.5rem 0 0">Freight, other costs and customs are shared between the items, so each item’s cost includes its part. VAT is not added to item cost.</div></div>'+
+  '<div class="card pftot"><div class="l"><span>Subtotal</span><b id="pfSub">$0.00</b></div><div class="l"><span>Discount</span><b id="pfDisc">$0.00</b></div><div class="l"><span>VAT</span><b id="pfVat">$0.00</b></div><div class="l"><span>Freight, other, customs</span><b id="pfExtra">$0.00</b></div><div class="l tot"><span>Total</span><b id="pfTot">$0.00</b></div><div class="l"><span>Total (LBP)</span><b id="pfTotL">0 LL</b></div><div class="l"><span>Total quantities</span><b id="pfQty">0</b></div></div></div>'+
+  '<div class="row" style="margin:0.75rem 0 1.5rem"><button class="btn" id="pfSave" style="flex:1">Save purchase</button><button class="btn sec" id="pfCancel" style="flex:1">Cancel</button></div>';
+ $('purchasesView').innerHTML=h;
+ wirePF();pfTotals();
+}
+function pfAddItem(id){
+ var it=findItem(id);if(!it)return;
+ var ex=-1;pForm.lines.forEach(function(l,i){if(l.itemId===id)ex=i});
+ if(ex<0){pForm.lines.push(pfLine(it));ex=pForm.lines.length-1}
+ renderPurchaseForm();var q=$('pfq'+ex);if(q)q.focus();
+}
+function wirePF(){
+ var f=pForm;
+ function back(){pForm=null;refresh()}
+ $('pfBack').onclick=back;$('pfCancel').onclick=back;
+ $('pfSup').oninput=function(){f.supplier=this.value};supPicker('pfSup');
+ $('pfDate').onchange=function(){f.date=this.value||today()};$('pfDel').onchange=function(){f.delivery=this.value};
+ $('pfInv').oninput=function(){f.inv=this.value};$('pfNote').oninput=function(){f.note=this.value};
+ $('pfDT').value=f.dtype;$('pfDT').onchange=function(){f.dtype=this.value;pfTotals()};
+ $('pfDV').oninput=function(){f.dval=this.value;pfTotals()};$('pfVatIn').oninput=function(){f.vat=this.value;pfTotals()};
+ $('pfFr').oninput=function(){f.freight=this.value;pfTotals()};$('pfOt').oninput=function(){f.other=this.value;pfTotals()};$('pfCu').oninput=function(){f.custom=this.value;pfTotals()};
+ $('pfQ').oninput=function(){
+  var q=this.value.trim().toLowerCase(),box=$('pfRes');
+  if(!q){box.hidden=true;return}
+  var m=S.items.filter(function(i){return isBuyable(i)&&(i.name.toLowerCase().indexOf(q)>=0||(i.supplier||'').toLowerCase().indexOf(q)>=0)}).slice(0,8);
+  box.innerHTML=m.length?m.map(function(i){return '<button type="button" data-add="'+i.id+'">'+esc(i.name)+(i.supplier?' · '+esc(i.supplier):'')+'</button>'}).join(''):'<div class="note" style="margin:0.375rem">No stock item found</div>';
+  box.hidden=false;
+  box.querySelectorAll('[data-add]').forEach(function(b){b.onclick=function(){pfAddItem(b.dataset.add)}});
+ };
+ $('pfSupItems').onclick=function(){
+  var s=f.supplier.trim().toLowerCase();
+  if(!s){toast('Type the supplier first');return}
+  var n=0;S.items.filter(isBuyable).forEach(function(i){if((i.supplier||'').trim().toLowerCase()===s&&!f.lines.some(function(l){return l.itemId===i.id})){f.lines.push(pfLine(i));n++}});
+  if(!n){toast('No other items are saved for this supplier');return}
+  renderPurchaseForm();
+ };
+ $('purchasesView').querySelectorAll('[data-pfdel]').forEach(function(b){b.onclick=function(){f.lines.splice(+b.dataset.pfdel,1);renderPurchaseForm()}});
+ f.lines.forEach(function(l,i){
+  function note(){var it=findItem(l.itemId),t=convTxt({itemId:l.itemId,u:l.u,qty:l.qty});$('pfc'+i).textContent=t}
+  function recalc(){ // price, qty, disc -> amount
+   if(l.price!==''&&num(l.qty)>0){l.amt=String(rr(num(l.qty)*num(l.price)*(1-num(l.disc)/100)));$('pfa'+i).value=l.amt}
+   pfTotals();note();
+  }
+  note();
+  $('pfq'+i).oninput=function(){l.qty=this.value;if(l.price!=='')recalc();else if(l.amt!==''&&num(l.qty)>0){l.price=String(r4(num(l.amt)/(num(l.qty)*(1-num(l.disc)/100||1))));$('pfp'+i).value=l.price;pfTotals();note()}else{pfTotals();note()}};
+  $('pfu'+i).onchange=function(){l.u=this.value;if(l.amt!==''&&num(l.qty)>0){var k=num(l.qty)*(1-num(l.disc)/100);l.price=k>0?String(r4(num(l.amt)/k)):'';$('pfp'+i).value=l.price}note();pfTotals()};
+  $('pfp'+i).oninput=function(){l.price=this.value;recalc()};
+  $('pfd'+i).oninput=function(){l.disc=this.value;if(l.price!=='')recalc();else pfTotals()};
+  $('pfa'+i).oninput=function(){l.amt=this.value;var k=num(l.qty)*(1-num(l.disc)/100);if(k>0&&l.amt!==''){l.price=String(r4(num(l.amt)/k));$('pfp'+i).value=l.price}pfTotals()};
+  $('pfx'+i).onchange=function(){l.exp=this.value};
+ });
+ $('pfSave').onclick=pfSave;
+}
+function pfSave(){
+ var f=pForm,c=pfCalc(),lines=[];
+ for(var i=0;i<f.lines.length;i++){
+  var l=f.lines[i],q=num(l.qty);if(q<=0)continue;
+  var it=findItem(l.itemId);if(!it){toast('An item on the list no longer exists');return}
+  var u=l.u||buyU(it),net=pfAmt(l);
+  lines.push({itemId:it.id,name:it.name,unit:u,qty:q,baseQty:baseQtyOf(it,u,q),unitCost:net/q,total:rr(net),price:num(l.price),discPct:num(l.disc),exp:l.exp||''});
+ }
+ if(!lines.length){toast('Enter a quantity for at least one item');return}
+ lines.forEach(function(l){
+  var it=findItem(l.itemId),landed=l.total*c.f,ucb=l.baseQty>0?landed/l.baseQty:0;
+  if(ucb>0){
+   var base=it.track?Math.max(it.stock,0):0;
+   it.cost=(base>0&&it.cost>0)?(base*it.cost+l.baseQty*ucb)/(base+l.baseQty):ucb;
+   it.cost=Math.round(it.cost*1e8)/1e8;
+  }
+  it.stock=Math.round(((it.track?it.stock:0)+l.baseQty)*1000)/1000;
+  it.track=true;
+ });
+ S.pcounter++;
+ var p={id:uid(),no:S.pcounter,ts:dateToTs(f.date),supplier:f.supplier.trim(),lines:lines,sub:rr(c.sub),disc:rr(c.disc),vatPct:num(f.vat),vat:rr(c.vat),freight:num(f.freight),other:num(f.other),custom:num(f.custom),total:rr(c.total),rate:S.rate,inv:f.inv.trim(),delivery:f.delivery,note:f.note.trim()};
+ S.purchases.push(p);
+ if(f.orderId){var oo=findOrder(f.orderId);if(oo){oo.status='received';oo.recvTs=Date.now();oo.purchaseId=p.id}}
+ pForm=null;save();refresh();toast('Purchase saved. Stock updated.');
+}
+function pHead(p){return (p.supplier?'<br>'+esc(p.supplier):'')+(p.inv?'<br>Invoice # '+esc(p.inv):'')+(p.delivery&&p.delivery!==dkey(p.ts)?'<br>Delivered '+esc(p.delivery):'')+(p.note?'<br><i>'+esc(p.note)+'</i>':'')}
+function pBreak(p){
+ if(p.sub===undefined)return '';
+ var h='<div class="l"><span>Subtotal</span><span>'+money(p.sub)+'</span></div>';
+ if(p.disc>0)h+='<div class="l"><span>Discount</span><span>−'+money(p.disc)+'</span></div>';
+ if(p.vat>0)h+='<div class="l"><span>VAT '+fmtN(p.vatPct)+'%</span><span>'+money(p.vat)+'</span></div>';
+ if(p.freight>0)h+='<div class="l"><span>Freight</span><span>'+money(p.freight)+'</span></div>';
+ if(p.other>0)h+='<div class="l"><span>Other costs</span><span>'+money(p.other)+'</span></div>';
+ if(p.custom>0)h+='<div class="l"><span>Customs</span><span>'+money(p.custom)+'</span></div>';
+ return h;
+}
+
 /* USERS, LOCK SCREEN, ROLES */
 var curUser=null,lockSel=null,pinBuf='',lockFails=0,lockUntil=0,idleT=null,IDLE_MS=10*60*1000;
 function role(){if(MODE==='bo')return 'manager';return S.users.length?(curUser?curUser.role:'none'):'manager'}
 function can(v){
- if(MODE==='bo')return v!=='home'&&v!=='sale'&&v!=='clients';
+ if(MODE==='bo')return v!=='sale'&&v!=='clients';
  if(S.term&&(v==='items'||v==='stock'||v==='purchases'||v==='dashboard'))return false;
  var r=role();if(r==='manager')return true;if(r==='employee')return v==='home'||v==='sale'||v==='clients';return v==='home'}
 function findUser(id){for(var k=0;k<S.users.length;k++)if(S.users[k].id===id)return S.users[k];return null}
@@ -1467,6 +1609,7 @@ function filteredPurchases(){
  });
 }
 function renderPurchases(){
+ if(pForm){renderPurchaseForm();return}
  var h=ordersCard()+'<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:0.625rem"><h3 style="margin:0">Purchase invoices</h3><button class="btn" id="newPurchase">+ New purchase invoice</button></div>'+
  '<div class="row"><input id="fQ" type="search" placeholder="Search supplier or item" value="'+esc(pFilter.q)+'" style="flex:1;min-width:11.25rem"><label class="note" style="margin:0" for="fFrom">From</label><input type="date" id="fFrom" value="'+esc(pFilter.from)+'"><label class="note" style="margin:0" for="fTo">To</label><input type="date" id="fTo" value="'+esc(pFilter.to)+'"><button class="btn sec sm" id="fClear">Clear</button></div></div>'+
  '<div id="pStats"></div><div class="card" id="pList"></div>'+
@@ -1497,11 +1640,6 @@ function drawPList(){
  }
  $('pList').innerHTML=h;
  $('pList').querySelectorAll('[data-pv]').forEach(function(b){b.onclick=function(){viewPurchase(b.dataset.pv)}});
-}
-function purchaseDialog(){
- if(!S.items.filter(isBuyable).length){toast('Add a stock item first in the Stock tab');return}
- pDraft={supplier:'',date:today(),lines:[newLine()]};
- renderPurchase();
 }
 function itemOptions(sel){
  return S.items.filter(isBuyable).sort(function(a,b){return a.name.localeCompare(b.name)}).map(function(i){return '<option value="'+i.id+'"'+(i.id===sel?' selected':'')+'>'+esc(i.name)+(i.supplier?' · '+esc(i.supplier):'')+' ('+esc(buyU(i))+')</option>'}).join('');
@@ -1573,9 +1711,9 @@ function savePurchase(){
 }
 function viewPurchase(id){
  var p=S.purchases.filter(function(x){return x.id===id})[0];if(!p)return;
- var h='<div class="receipt"><h2>Purchase P'+pad(p.no,4)+'</h2><div class="c">'+fmtDT(p.ts)+(p.supplier?'<br>'+esc(p.supplier):'')+'</div><hr>';
+ var h='<div class="receipt"><h2>Purchase P'+pad(p.no,4)+'</h2><div class="c">'+fmtDT(p.ts)+pHead(p)+'</div><hr>';
  p.lines.forEach(function(l){h+='<div class="l"><span>'+fmtN(l.qty)+' '+esc(l.unit)+' × '+esc(l.name)+'</span><span>'+money(l.total)+'</span></div><div class="l sub"><span>&nbsp;&nbsp;@ '+money(l.unitCost)+' per '+esc(l.unit)+(l.baseQty!==undefined&&l.baseQty!==l.qty?' · '+fmtN(l.baseQty)+' '+(findItem(l.itemId)?esc(findItem(l.itemId).unit):'')+' added to stock':'')+'</span><span></span></div>'});
- h+='<hr><div class="l tot"><span>TOTAL</span><span>'+money(p.total)+'</span></div><div class="l tot"><span>TOTAL (LBP)</span><span>'+lbp(p.total,p.rate)+'</span></div></div>';
+ h+='<hr>'+pBreak(p)+'<div class="l tot"><span>TOTAL</span><span>'+money(p.total)+'</span></div><div class="l tot"><span>TOTAL (LBP)</span><span>'+lbp(p.total,p.rate)+'</span></div></div>';
  openModal(h+'<div class="row" style="margin-top:1rem"><button class="btn bad" id="pvDel" style="flex:1">Delete</button><button class="btn sec" id="pvClose" style="flex:1">Close</button></div>');
  $('pvClose').onclick=closeModal;
  $('pvDel').onclick=function(){ask('Delete purchase P'+pad(p.no,4)+'? The quantities will be taken back out of stock. Cost each is not recalculated.','Delete purchase',function(){
