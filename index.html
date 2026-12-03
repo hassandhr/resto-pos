@@ -173,7 +173,7 @@ button.sync{border:0;background:transparent;padding:0;font:inherit;font-size:.75
 .drows{margin-bottom:0.375rem}
 .dr{display:flex;justify-content:space-between;gap:0.5rem;font-size:0.9375rem;color:var(--mute);padding:1px 0;font-variant-numeric:tabular-nums}
 .dr .lnk{border:0;background:transparent;color:var(--bad);font-weight:700;padding:0.125rem 0.375rem;font-size:0.9375rem}
-.act{display:flex;gap:0.5rem}
+.act{display:flex;gap:0.5rem}.ntx{font-size:0.75rem;font-weight:700;color:var(--accent)}.unsent{font-size:0.6875rem;color:var(--mute)}.prrow{display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;padding:0.5rem 0;border-bottom:1px solid var(--line)}.prrow .n{flex:1;min-width:8rem}
 .seg{display:flex;gap:0.375rem;margin-bottom:0.75rem}
 .seg button{flex:1;padding:0.625rem 0.375rem;border-radius:0.625rem;border:1px solid var(--line);background:var(--bg);font-weight:700;font-size:0.9375rem}
 .seg button.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
@@ -272,7 +272,7 @@ body.bo .app{margin-left:15.5rem}
      <div id="cartLbp" style="text-align:right;font-weight:700;color:var(--accent);margin-bottom:0.625rem;font-size:1rem">0 LL</div>
      <div class="cash"><span>Cash received (LL)</span><input id="cash" type="number" inputmode="numeric" step="1000" min="0" placeholder="optional, in LL"></div>
      <div class="cash" id="changeRow" hidden><span>Change due</span><b id="change" style="color:var(--ok);font-size:1.125rem"></b></div>
-     <div class="act"><button class="btn sec" id="discBtn" disabled>Discount</button><button class="btn" id="checkout" style="flex:1" disabled>Checkout &amp; Invoice</button></div>
+     <div class="act" style="margin-bottom:0.5rem"><button class="btn" id="sendKit" style="flex:1" hidden>🍳 Send order</button></div><div class="act"><button class="btn sec" id="discBtn" disabled>Discount</button><button class="btn" id="checkout" style="flex:1" disabled>Checkout &amp; Invoice</button></div>
     </div>
    </div>
   </section>
@@ -292,15 +292,15 @@ body.bo .app{margin-left:15.5rem}
 
 var MODE=window.KMODE||'pos',CC=window.CLOUD||null;
 var KEY=MODE==='bo'?'kioskpos_bo':'kioskpos_v1';
-var APP_VER=21,UI_KEY=MODE==='bo'?'kioskpos_ui_bo':'kioskpos_ui',SIZES=[{n:'Normal',s:1},{n:'Large',s:1.2},{n:'Extra large',s:1.4},{n:'Huge',s:1.6}],sizeIdx=0;
+var APP_VER=22,UI_KEY=MODE==='bo'?'kioskpos_ui_bo':'kioskpos_ui',SIZES=[{n:'Normal',s:1},{n:'Large',s:1.2},{n:'Extra large',s:1.4},{n:'Huge',s:1.6}],sizeIdx=0;
 function applySize(){document.documentElement.style.fontSize=(16*SIZES[sizeIdx].s)+'px'}
 var lastItemCat='';
 function saveUi(){try{localStorage.setItem(UI_KEY,JSON.stringify({size:sizeIdx,cat:lastItemCat}))}catch(e){}}
 function loadUi(){try{var u=JSON.parse(localStorage.getItem(UI_KEY)||'{}');if(u.size>=0&&u.size<SIZES.length)sizeIdx=u.size;if(typeof u.cat==='string')lastItemCat=u.cat}catch(e){}}
 function setSize(i){sizeIdx=i;applySize();saveUi()}
 loadUi();applySize();
-var S={store:'My Kiosk',rate:89500,cats:['Drinks','Cigarettes','Purchases'],items:[],sales:[],counter:0,purchases:[],pcounter:0,days:[],units:['pcs','kg','g','L','ml'],tabs:[],users:[],recov:'',term:false,catRev:0,dev:'',outDel:[],mnet:{},adjusts:[],orders:[],acounter:0,ocounter:0};
-var cart={},cartOrder=[]; var curCat=null; var reportSel='open'; var curView='home';
+var S={store:'My Kiosk',rate:89500,cats:['Drinks','Cigarettes','Purchases'],items:[],sales:[],counter:0,purchases:[],pcounter:0,days:[],units:['pcs','kg','g','L','ml'],tabs:[],users:[],recov:'',term:false,catRev:0,dev:'',outDel:[],mnet:{},printers:[],pq:[],myInv:'',kno:0,adjusts:[],orders:[],acounter:0,ocounter:0};
+var cart={},cartOrder=[],notes={},sent={}; var curCat=null; var reportSel='open'; var curView='home';
 var activeTab=null,fastStash=null;
 var storageOK=true;
 
@@ -328,7 +328,7 @@ function initDb(){
  setSync('saved');bootDone();
 }
 function migrate(){
- if(!S.mnet)S.mnet={};
+ if(!S.mnet)S.mnet={};if(!S.printers)S.printers=[];if(!S.pq)S.pq=[];if(!S.kno)S.kno=0;if(S.myInv===undefined)S.myInv='';
  if(!S.adjusts)S.adjusts=[];if(!S.orders)S.orders=[];if(!S.acounter)S.acounter=0;if(!S.ocounter)S.ocounter=0;
  if(!S.purchases)S.purchases=[]; if(!S.pcounter)S.pcounter=0;
  if(!S.tabs)S.tabs=[];if(!S.users)S.users=[];if(S.recov===undefined)S.recov='';
@@ -483,7 +483,7 @@ function termStat(){
 function cloudKick(){clearTimeout(clTimer);clTimer=setTimeout(function(){termPush(false)},2500);termStat()}
 function applyCatalog(d){
  S.store=d.store||S.store;if(d.rate>0)S.rate=d.rate;S.cats=d.cats||[];if(d.units&&d.units.length)S.units=d.units;S.recov=d.recov||'';
- S.items=(d.items||[]).map(function(i){i.track=false;return i});S.users=d.users||[];S.catRev=d.rev||0;
+ S.items=(d.items||[]).map(function(i){i.track=false;return i});S.users=d.users||[];S.printers=d.printers||[];S.catRev=d.rev||0;
  migrate();
  if(curUser){var u2=findUser(curUser.id);if(u2)curUser=u2;else curUser=null}
  save(true);applyRole();
@@ -551,12 +551,12 @@ function boHash(t){var a=5381,b=52711,i;for(i=0;i<t.length;i++){a=((a<<5)+a+t.ch
 /* the catalog keeps the stock "as bought"; what is left = bought minus what the selling devices used */
 function boCat(){
  var items=S.items.map(function(i){var c={};for(var k in i)c[k]=i[k];if(i.kind==='stock')c.stock=r3((i.stock||0)+(boUsed[i.id]||0));return c});
- return {store:S.store,rate:S.rate,cats:S.cats,units:S.units,recov:S.recov,users:S.users,items:items};
+ return {store:S.store,rate:S.rate,cats:S.cats,units:S.units,recov:S.recov,users:S.users,printers:S.printers||[],items:items};
 }
 function boRefreshStock(nu){S.items.forEach(function(i){if(i.kind==='stock')i.stock=r3((i.stock||0)+(boUsed[i.id]||0)-(nu[i.id]||0))});boUsed=nu}
 function boApply(c,nu){
  var d=JSON.parse(c.json);
- S.store=d.store||S.store;if(d.rate>0)S.rate=d.rate;S.cats=d.cats||[];if(d.units&&d.units.length)S.units=d.units;S.recov=d.recov||'';S.users=d.users||[];S.items=d.items||[];S.catRev=c.rev||0;
+ S.store=d.store||S.store;if(d.rate>0)S.rate=d.rate;S.cats=d.cats||[];if(d.units&&d.units.length)S.units=d.units;S.recov=d.recov||'';S.users=d.users||[];S.printers=d.printers||[];S.items=d.items||[];S.catRev=c.rev||0;
  boUsed={};migrate();boRefreshStock(nu);S.csig=boHash(JSON.stringify(boCat()));
 }
 function boSeed(){
@@ -870,11 +870,12 @@ var BO_MENU=[
   {k:'items:items',t:'Items & recipes',i:'🍽️',v:'items',p:'items'},
   {k:'items:cats',t:'Categories & units',i:'🗂️',v:'items',p:'cats'},
   {k:'items:settings',t:'Store settings',i:'⚙️',v:'items',p:'settings'},
+  {k:'items:printers',t:'Printers',i:'🖨️',v:'items',p:'printers'},
   {k:'items:users',t:'Users & PINs',i:'👤',v:'items',p:'users'},
   {k:'items:menu',t:'Customer menu (QR)',i:'📱',v:'items',p:'menu'},
   {k:'items:devices',t:'Devices & backup',i:'💻',v:'items',p:'devices'}]}
 ];
-var BO_PAGES={items:['Items you sell'],cats:['Categories','Units'],settings:['Store name','Exchange rate','Text size'],users:['Users'],menu:['Customer menu'],devices:['Selling devices','Backup']};
+var BO_PAGES={items:['Items you sell'],cats:['Categories','Units'],settings:['Store name','Exchange rate','Text size'],printers:['Printers'],users:['Users'],menu:['Customer menu'],devices:['Selling devices','Backup']};
 function boEntries(){var a=[];BO_MENU.forEach(function(g){g.items.forEach(function(x){a.push(x)})});return a}
 function boGo(v,p,a){
  if(p)boPage=p;
@@ -1074,6 +1075,131 @@ function pBreak(p){
  return h;
 }
 
+/* ===== PRINTING: kitchen / bar tickets + invoices, sent to network printers (ESC/POS over port 9100) through a small helper on the cashier computer ===== */
+var HELPER='http://localhost:9101';
+function findPrinter(id){for(var k=0;k<(S.printers||[]).length;k++)if(S.printers[k].id===id)return S.printers[k];return null}
+function orderPrinters(){return (S.printers||[]).filter(function(p){return p.role==='order'})}
+function invoicePrinters(){return (S.printers||[]).filter(function(p){return p.role==='invoice'})}
+function asc(t){return String(t==null?'':t).normalize?String(t).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\x20-\x7e]/g,'?'):String(t)}
+function colsOf(p){return (p&&p.w===58)?32:48}
+function lr(l,r,c){l=asc(l);r=asc(r);var sp=c-l.length-r.length;if(sp<1){l=l.slice(0,Math.max(1,c-r.length-1));sp=c-l.length-r.length}return l+new Array(sp+1).join(' ')+r}
+/* parts: {t:text,al:'c'|'l',b:bold,z:double size} or {sep:1} */
+function escBytes(parts,cols){
+ var o=[0x1b,0x40],i;
+ function put(str){for(var k=0;k<str.length;k++)o.push(str.charCodeAt(k)&255)}
+ parts.forEach(function(p){
+  if(p.sep){o.push(0x1b,0x61,0);put(new Array(cols+1).join('-')+'\n');return}
+  o.push(0x1b,0x61,p.al==='c'?1:0,0x1b,0x45,p.b?1:0,0x1d,0x21,p.z?0x11:0);
+  var t=asc(p.t),w=p.z?Math.floor(cols/2):cols;
+  if(p.al==='c'||t.length<=w)put(t+'\n');else for(i=0;i<t.length;i+=w)put(t.substr(i,w)+'\n');
+ });
+ o.push(0x1b,0x45,0,0x1d,0x21,0,0x1b,0x61,0,0x0a,0x0a,0x0a,0x0a,0x1d,0x56,0x42,0x00);
+ var bin='';for(i=0;i<o.length;i++)bin+=String.fromCharCode(o[i]);return btoa(bin);
+}
+function receiptParts(s,cols){
+ var P=[{t:S.store||'Kiosk',al:'c',b:1,z:1},{t:'Invoice #'+invNo(s),al:'c'}];
+ if(s.client)P.push({t:'Client: '+s.client,al:'c'});if(s.user)P.push({t:'Served by: '+s.user,al:'c'});
+ P.push({t:fmtDT(s.ts),al:'c'},{sep:1});
+ s.items.forEach(function(l){P.push({t:lr(fmtN(l.qty)+' x '+l.name,money(l.price*l.qty),cols)})});
+ P.push({sep:1});
+ if(s.discount&&s.discount.amount>0){P.push({t:lr('Subtotal',money(s.sub!==undefined?s.sub:s.total+s.discount.amount),cols)},{t:lr('Discount ('+discLabel(s.discount)+')','-'+money(s.discount.amount),cols)})}
+ P.push({t:lr('TOTAL',money(s.total),cols),b:1},{t:lr('',fmtLL(s.totalLbp!==undefined?s.totalLbp:Math.round(s.total*(s.rate||1))),cols),b:1});
+ if(s.cashLbp)P.push({t:lr('Cash received',fmtLL(s.cashLbp),cols)},{t:lr('Change',fmtLL(Math.max(0,s.cashLbp-(s.totalLbp!==undefined?s.totalLbp:Math.round(s.total*(s.rate||1))))),cols)});
+ if(s.void)P.push({sep:1},{t:'*** VOIDED ***',al:'c',b:1});
+ P.push({sep:1},{t:'Thank you!',al:'c'});return P;
+}
+function enqueuePrint(pid,data,title){
+ var p=findPrinter(pid);if(!p||!p.ip){toast('Printer "'+(p?p.name:'?')+'" has no IP address. Set it in Back office → Printers.');return false}
+ S.pq.push({id:uid(),printer:pid,ts:Date.now(),title:title||'',data:data});save(true);flushPrints();return true;
+}
+var pqBusy=false,pqWarn=0;
+function flushPrints(){
+ if(pqBusy||!S.pq||!S.pq.length)return;
+ S.pq=S.pq.filter(function(j){return Date.now()-j.ts<30*60000});
+ if(!S.pq.length){save(true);return}
+ var j=S.pq[0],p=findPrinter(j.printer);
+ if(!p||!p.ip){S.pq.shift();save(true);return flushPrints()}
+ pqBusy=true;
+ fetch(HELPER+'/print',{method:'POST',body:JSON.stringify({ip:p.ip,port:p.port||9100,data:j.data})}).then(function(r){return r.text().then(function(t){if(!r.ok)throw new Error(t||'Printer error');return t})})
+ .then(function(){S.pq.shift();save(true);pqBusy=false;pqWarn=0;flushPrints()})
+ .catch(function(e){pqBusy=false;if(Date.now()-pqWarn>20000){pqWarn=Date.now();toast(/Failed to fetch|NetworkError|Load failed/i.test(String(e.message))?'Print helper is not running on this computer. Jobs wait and print once it starts.':('Could not print on '+p.name+': '+e.message))}});
+}
+setInterval(flushPrints,6000);
+function wrapDoc(inner,w){var n=(w===58);return '<!doctype html><html><head><meta charset="utf-8"><style>@page{margin:0}body{margin:0;padding:2mm;width:'+(n?54:76)+'mm;font:'+(n?11:13)+'px "Courier New",monospace;color:#000}h2{text-align:center;margin:0 0 4px}.c{text-align:center}hr{border:0;border-top:1px dashed #000;margin:6px 0}.l{display:flex;justify-content:space-between;gap:6px;padding:1px 0}.sub{font-size:.85em}.tot{font-weight:800}</style></head><body>'+inner+'</body></html>'}
+function printLocal(doc){
+ var f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+ f.onload=function(){try{f.contentWindow.focus();f.contentWindow.print()}catch(e){toast('Could not open the print window')}setTimeout(function(){if(f.parentNode)f.parentNode.removeChild(f)},60000)};
+ f.srcdoc=doc;document.body.appendChild(f);
+}
+function unsentQ(id){var it=findItem(id);if(!it||!it.printer||!findPrinter(it.printer))return 0;return r3((cart[id]||0)-(sent[id]||0))}
+function unsentCount(){var n=0;for(var id in cart)if(unsentQ(id)>0.0005)n++;return n}
+function kitBtn(){
+ var b=$('sendKit');if(!b)return;
+ var has=false;for(var id in cart){var it=findItem(id);if(it&&it.printer&&findPrinter(it.printer))has=true}
+ b.hidden=!has;var n=unsentCount();b.disabled=!n;b.textContent=n?'🍳 Send order ('+n+' new)':'🍳 Order sent ✓';
+ b.onclick=function(){var k=kitchenSend(false);if(k)toast('Sent to '+k+' printer'+(k>1?'s':''));renderCart()};
+}
+function kitchenSend(quiet){
+ var groups={},id;
+ for(id in cart){var d=unsentQ(id);if(d>0.0005){var it=findItem(id);(groups[it.printer]=groups[it.printer]||[]).push({id:id,name:it.name,qty:d,note:notes[id]||''})}}
+ var pids=Object.keys(groups);if(!pids.length)return 0;
+ var at=activeTab?findTab(activeTab):null,ref;
+ if(at)ref=at.name;else{S.kno=(S.kno||0)+1;ref='Order #'+S.kno}
+ var n=0;
+ pids.forEach(function(pid){
+  var pr=findPrinter(pid),P=[{t:pr.name,al:'c',b:1},{t:ref,al:'c',b:1,z:1},{t:fmtDT(Date.now())+(curUser?'  '+curUser.name:''),al:'c'},{sep:1}];
+  groups[pid].forEach(function(l){P.push({t:fmtN(l.qty)+' x '+l.name,b:1,z:1});if(l.note)P.push({t:'   >> '+l.note,b:1})});
+  P.push({sep:1});
+  if(enqueuePrint(pid,escBytes(P,colsOf(pr)),pr.name+' · '+ref)){n++;groups[pid].forEach(function(l){sent[l.id]=cart[l.id]})}
+ });
+ save();syncTab();
+ return n;
+}
+function noteDialog(id){
+ var it=findItem(id);if(!it)return;
+ var chips=['No ice','No sugar','No onion','No ketchup','Extra','Takeaway'];
+ openModal('<h3>Comment for the kitchen</h3><div class="note" style="margin:0 0 0.625rem">'+esc(it.name)+'. It is printed on the kitchen ticket.</div><div class="f"><input id="ntI" maxlength="80" value="'+esc(notes[id]||'')+'" placeholder="e.g. without ketchup" autocomplete="off"></div><div class="quick" id="ntQ">'+chips.map(function(c){return '<button class="btn sec sm" type="button">'+esc(c)+'</button>'}).join('')+'</div><div class="row" style="margin-top:0.75rem"><button class="btn" id="ntOk" style="flex:1">Save</button><button class="btn sec" id="ntX">Cancel</button></div>');
+ $('ntQ').querySelectorAll('button').forEach(function(b){b.onclick=function(){var v=$('ntI').value.trim();$('ntI').value=v?v+', '+b.textContent.toLowerCase():b.textContent}});
+ $('ntX').onclick=closeModal;
+ $('ntOk').onclick=function(){var v=$('ntI').value.trim();if(v)notes[id]=v;else delete notes[id];closeModal();renderCart()};
+ setTimeout(function(){var e=$('ntI');if(e)e.focus()},50);
+}
+function printInvoice(s,manual){
+ var t=S.myInv;
+ if(t&&t!=='local'&&findPrinter(t)){var pr=findPrinter(t);if(enqueuePrint(t,escBytes(receiptParts(s,colsOf(pr)),colsOf(pr)),'Invoice '+invNo(s))&&manual)toast('Sent to '+pr.name)}
+ else if(t==='local'||manual)printLocal(wrapDoc(receiptHTML(s),80));
+}
+function autoInvoice(s){if(S.myInv)printInvoice(s,false)}
+function printersCard(){
+ if(MODE!=='bo'){
+  var inv=invoicePrinters();
+  return '<div class="card"><h3>Printing on this device</h3><div class="note" style="margin:0 0 0.625rem">Choose where the invoice prints when you press Checkout. Kitchen and bar tickets go to the printer chosen on each item. The <b>print helper</b> must be running on this computer (see Back office → Printers).</div><div class="f" style="max-width:22rem"><label for="myInv">Print invoices automatically</label><select id="myInv"><option value="">No, only when I press Print</option><option value="local"'+(S.myInv==='local'?' selected':'')+'>On this computer’s printer (print window)</option>'+inv.map(function(p){return '<option value="'+esc(p.id)+'"'+(S.myInv===p.id?' selected':'')+'>'+esc(p.name)+'</option>'}).join('')+'</select></div></div>';
+ }
+ var h='<div class="card"><h3>Printers</h3><div class="note" style="margin:0 0 0.5rem">Add every network printer. <b>Orders</b> printers (kitchen, bar) print what to prepare. <b>Invoices</b> printers (cashier) print the customer invoice. In Items you choose, for each item, which Orders printer it goes to. Find a printer’s IP address by printing its self-test page (usually hold the Feed button while powering on).</div>';
+ if(!S.printers.length)h+='<div style="color:var(--mute);padding:0.5rem 0">No printers yet.</div>';
+ S.printers.forEach(function(p){h+='<div class="prrow"><div class="n"><b>'+esc(p.name)+'</b> <span class="tagm">'+(p.role==='order'?'Orders':'Invoices')+'</span> <span class="tagm">'+(p.w===58?'58':'80')+' mm</span> <span class="tagm">'+(p.ip?esc(p.ip):'no IP')+'</span></div><button class="btn sec sm" data-pe="'+p.id+'">Edit IP</button><button class="btn sec sm" data-pt="'+p.id+'">Test print</button><button class="btn bad sm" data-pd="'+p.id+'">Remove</button></div>'});
+ h+='<div class="row" style="margin-top:0.75rem"><input id="prN" placeholder="Printer name (e.g. Kitchen)" style="flex:1;min-width:9rem"><input id="prI" placeholder="IP e.g. 192.168.1.50" inputmode="decimal" style="width:10rem"><select id="prR"><option value="order">Orders (kitchen / bar)</option><option value="invoice">Invoices (cashier)</option></select><select id="prW"><option value="80">80 mm paper</option><option value="58">58 mm paper</option></select><button class="btn sm" id="prAdd">+ Add printer</button></div>';
+ if(S.printers.length){
+  h+='<div style="margin-top:1rem;font-weight:700">Set the printer for a whole category</div><div class="row" style="margin-top:0.375rem"><select id="pcC">'+S.cats.map(function(c){return '<option>'+esc(c)+'</option>'}).join('')+'</select><span>→</span><select id="pcP"><option value="">None</option>'+orderPrinters().map(function(p){return '<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>'}).join('')+'</select><button class="btn sec sm" id="pcGo">Apply to all its items</button></div><div class="note">You can still change any single item afterwards.</div>';
+ }
+ h+='<div style="margin-top:1rem;font-weight:700">Print helper (once, on the cashier computer)</div><div class="note">A web page cannot reach a network printer by itself, so a tiny helper runs on the cashier’s Windows computer and passes the tickets to the printers. Nothing to install.<ol style="margin:0.375rem 0 0 1.125rem;padding:0"><li>Download <a href="print-helper.ps1" download>print-helper.ps1</a> and <a href="start-print-helper.bat" download>start-print-helper.bat</a> into the same folder (for example Documents\\PrintHelper).</li><li>Double-click <b>start-print-helper.bat</b>. A small window stays open; leave it.</li><li>To start it automatically with Windows: press Win+R, type <code>shell:startup</code>, and put a shortcut to the .bat file there.</li></ol><div style="margin-top:0.5rem"><button class="btn sec sm" id="hpTest">Check the helper</button> <span id="hpOut"></span></div></div>';
+ return h+'</div>';
+}
+function wirePrinters(){
+ if($('myInv')){$('myInv').onchange=function(){S.myInv=this.value;save();toast('Saved')};return}
+ if(!$('prAdd'))return;
+ function okIp(v){return /^\d{1,3}(\.\d{1,3}){3}$/.test(v)}
+ $('prAdd').onclick=function(){var n=$('prN').value.trim(),ip=$('prI').value.trim();if(!n){toast('Enter a printer name');return}
+  if(!okIp(ip)){toast('Enter the printer IP address, like 192.168.1.50');return}
+  if(S.printers.some(function(p){return p.name.toLowerCase()===n.toLowerCase()})){toast('That name is already used');return}
+  S.printers.push({id:uid(),name:n,ip:ip,port:9100,role:$('prR').value,w:parseInt($('prW').value,10)||80});save();renderItems()};
+ $('itemsView').querySelectorAll('[data-pe]').forEach(function(b){b.onclick=function(){var p=findPrinter(b.dataset.pe);openModal('<h3>'+esc(p.name)+'</h3><div class="f"><label for="eIp">IP address</label><input id="eIp" value="'+esc(p.ip||'')+'" inputmode="decimal"></div><div class="row"><button class="btn" id="eOk" style="flex:1">Save</button><button class="btn sec" id="eX">Cancel</button></div>');$('eX').onclick=closeModal;$('eOk').onclick=function(){var v=$('eIp').value.trim();if(!okIp(v)){toast('Enter an IP like 192.168.1.50');return}p.ip=v;save();closeModal();renderItems()}}});
+ $('itemsView').querySelectorAll('[data-pd]').forEach(function(b){b.onclick=function(){var p=findPrinter(b.dataset.pd);ask('Remove printer "'+p.name+'"? Items using it will stop printing tickets.','Remove',function(){S.printers=S.printers.filter(function(x){return x.id!==p.id});S.items.forEach(function(i){if(i.printer===p.id)i.printer=''});save();closeModal();renderItems()},function(){})}});
+ $('itemsView').querySelectorAll('[data-pt]').forEach(function(b){b.onclick=function(){var p=findPrinter(b.dataset.pt);enqueuePrint(p.id,escBytes([{t:p.name,al:'c',b:1},{t:'TEST PRINT',al:'c',b:1,z:1},{t:fmtDT(Date.now()),al:'c'},{sep:1},{t:'2 x Burger',b:1,z:1},{t:'   >> without ketchup',b:1},{sep:1}],colsOf(p)),'Test '+p.name)}});
+ if($('pcGo'))$('pcGo').onclick=function(){var c=$('pcC').value,pid=$('pcP').value,n=0;S.items.forEach(function(i){if(i.kind==='sale'&&i.cat===c){i.printer=pid;n++}});save();renderItems();toast(n+' item'+(n===1?'':'s')+' updated')};
+ if($('hpTest'))$('hpTest').onclick=function(){var o=$('hpOut');o.textContent='Checking…';fetch(HELPER+'/ping').then(function(r){return r.text()}).then(function(){o.textContent='✓ Helper is running on this computer'}).catch(function(){o.textContent='✗ Not running on this computer'})};
+}
+
 /* USERS, LOCK SCREEN, ROLES */
 var curUser=null,lockSel=null,pinBuf='',lockFails=0,lockUntil=0,idleT=null,IDLE_MS=10*60*1000;
 function role(){if(MODE==='bo')return 'manager';return S.users.length?(curUser?curUser.role:'none'):'manager'}
@@ -1260,16 +1386,16 @@ function tabTotal(t){var sub=tabSub(t),da=t.disc?amountFor(t.disc.type,t.disc.va
 function tabCount(t){var n=0;for(var id in (t.cart||{}))if(findItem(id))n+=t.cart[id];return r3(n)}
 function syncTab(){
  if(!activeTab)return;var t=findTab(activeTab);if(!t)return;
- t.cart=JSON.parse(JSON.stringify(cart));t.order=cartOrder.slice();t.disc=disc?{type:disc.type,value:disc.value}:null;save();
+ t.cart=JSON.parse(JSON.stringify(cart));t.notes=JSON.parse(JSON.stringify(notes));t.sent=JSON.parse(JSON.stringify(sent));t.order=cartOrder.slice();t.disc=disc?{type:disc.type,value:disc.value}:null;save();
 }
 function restoreFast(){
- if(fastStash){cart=fastStash.cart;cartOrder=fastStash.order;disc=fastStash.disc;fastStash=null}else{cart={};cartOrder=[];disc=null}
+ if(fastStash){cart=fastStash.cart;cartOrder=fastStash.order;notes=fastStash.notes||{};sent=fastStash.sent||{};disc=fastStash.disc;fastStash=null}else{cart={};cartOrder=[];notes={};sent={};disc=null}
  qtyBuf='';if($('npq'))updateNumpad();$('cash').value='';
 }
 function enterTab(id){
  var t=findTab(id);if(!t)return;
- if(!activeTab)fastStash={cart:cart,order:cartOrder,disc:disc};
- activeTab=id;cart=JSON.parse(JSON.stringify(t.cart||{}));cartOrder=(t.order||[]).slice();disc=t.disc?{type:t.disc.type,value:t.disc.value}:null;
+ if(!activeTab)fastStash={cart:cart,order:cartOrder,notes:notes,sent:sent,disc:disc};
+ activeTab=id;notes=JSON.parse(JSON.stringify(t.notes||{}));sent=JSON.parse(JSON.stringify(t.sent||{}));cart=JSON.parse(JSON.stringify(t.cart||{}));cartOrder=(t.order||[]).slice();disc=t.disc?{type:t.disc.type,value:t.disc.value}:null;
  qtyBuf='';updateNumpad();$('cash').value='';
  showView('sale');
 }
@@ -1382,10 +1508,10 @@ function buildNumpad(){
  updateNumpad();
 }
 function addUnits(id,n){n=r3(n);cart[id]=r3((cart[id]||0)+n);var w=Math.floor(n+1e-9),f=r3(n-w),k;for(k=0;k<w;k++)cartOrder.push({id:id,q:1});if(f>0)cartOrder.push({id:id,q:f})}
-function dropAmt(id,q){cart[id]=r3((cart[id]||0)-q);if(cart[id]<=0.0005)delete cart[id]}
+function dropAmt(id,q){cart[id]=r3((cart[id]||0)-q);if(cart[id]<=0.0005){delete cart[id];delete notes[id];delete sent[id]}else if((sent[id]||0)>cart[id])sent[id]=cart[id]}
 function addUnit(id){addUnits(id,1)}
 function removeUnit(id){if(!cart[id])return;var k=-1,j;for(j=cartOrder.length-1;j>=0;j--)if(cartOrder[j].id===id){k=j;break}
- if(k>=0){var q=cartOrder[k].q;cartOrder.splice(k,1);dropAmt(id,q)}else delete cart[id]}
+ if(k>=0){var q=cartOrder[k].q;cartOrder.splice(k,1);dropAmt(id,q)}else{delete cart[id];delete notes[id];delete sent[id]}}
 function stockLine(i){
  var cm=canMake(i);
  if(cm!==null)return cm<=0?'<span class="stk out">Out of stock</span>':'<span class="stk">'+cm+' can be made</span>';
@@ -1450,9 +1576,10 @@ function renderCart(){
  var ids=Object.keys(cart).filter(function(id){return findItem(id)});
  if(!ids.length)disc=null;
  $('lines').innerHTML=ids.length?ids.map(function(id){var it=findItem(id),q=cart[id];
-  return '<div class="line"><div class="n"><div>'+esc(it.name)+'</div><small>'+money(it.price)+' each</small></div>'+
+  return '<div class="line"><div class="n"><div>'+esc(it.name)+'</div><small>'+money(it.price)+' each</small>'+(notes[id]?'<div class="ntx">✎ '+esc(notes[id])+'</div>':'')+'<button class="lnk" data-n="'+id+'">'+(notes[id]?'Edit comment':'✎ Comment')+'</button>'+(unsentQ(id)>0?' <span class="unsent">🍳 not sent</span>':'')+'</div>'+
   '<div class="qty"><button data-m="'+id+'">−</button><span>'+fmtN(q)+'</span><button data-p="'+id+'">+</button></div>'+
   '<div class="t">'+money(it.price*q)+'</div></div>'}).join(''):'<div class="empty" style="padding:1.25rem 0.5rem">Tap items to add them.</div>';
+ $('lines').querySelectorAll('[data-n]').forEach(function(b){b.onclick=function(){noteDialog(b.dataset.n)}});
  $('lines').querySelectorAll('[data-m]').forEach(function(b){b.onclick=function(){removeUnit(b.dataset.m);renderSale()}});
  $('lines').querySelectorAll('[data-p]').forEach(function(b){b.onclick=function(){addUnit(b.dataset.p);renderSale()}});
  var sub=cartSub(),da=discAmt(),t=cartTotal();
@@ -1462,7 +1589,7 @@ function renderCart(){
  $('checkout').textContent=at?'Pay & Invoice':'Checkout & Invoice';
  $('cartTitle').textContent=at?at.name:'Current order';
  if(at){$('tabBar').hidden=false;$('tabBar').innerHTML='<button class="btn sec sm" id="tbBack">← Clients</button><span>👤 '+esc(at.name)+' · saved automatically</span><button class="btn sm" id="tbPay"'+(ids.length?'':' disabled')+'>💵 Pay</button>';$('tbPay').onclick=payDialog;$('tbBack').onclick=function(){leaveTab();showView('clients')}}else $('tabBar').hidden=true;
- syncTab();
+ syncTab();kitBtn();
 }
 function updateChange(){
  var cl=parseFloat($('cash').value),t=cartTotal(),tl=payLL(t);
@@ -1470,7 +1597,7 @@ function updateChange(){
 }
 $('cash').oninput=updateChange;
 $('clearLast').onclick=function(){var e=cartOrder.pop();if(e)dropAmt(e.id,e.q);renderSale()};
-$('clearAll').onclick=function(){cart={};cartOrder=[];disc=null;qtyBuf='';updateNumpad();$('cash').value='';renderSale()};
+$('clearAll').onclick=function(){cart={};cartOrder=[];notes={};sent={};disc=null;qtyBuf='';updateNumpad();$('cash').value='';renderSale()};
 $('discBtn').onclick=discountDialog;
 $('checkout').onclick=function(){
  var lines=[];for(var id in cart){var it=findItem(id);if(it){
@@ -1479,6 +1606,8 @@ $('checkout').onclick=function(){
   lines.push(ln);
  }}
  if(!lines.length)return;
+ lines.forEach(function(l){if(notes[l.itemId])l.note=notes[l.itemId]});
+ kitchenSend(true);
  var total=0;lines.forEach(function(l){total+=l.price*l.qty});
  var cashL=parseFloat($('cash').value);
  var da=Math.min(discAmt(),total);
@@ -1493,9 +1622,10 @@ $('checkout').onclick=function(){
  var wasTab=activeTab;
  if(wasTab){S.tabs=S.tabs.filter(function(t){return t.id!==wasTab});activeTab=null}
  save();
- cart={};cartOrder=[];disc=null;qtyBuf='';updateNumpad();$('cash').value='';
+ cart={};cartOrder=[];notes={};sent={};disc=null;qtyBuf='';updateNumpad();$('cash').value='';
  if(wasTab){restoreFast();showView('clients')}else renderSale();
  showInvoice(sale,true);
+ autoInvoice(sale);
  if(warn.length)toast('Out of stock: '+warn.join(', '));
 };
 
@@ -1509,8 +1639,8 @@ function receiptHTML(s){
  h+='<hr><div class="c">Thank you!</div></div>';return h;
 }
 function showInvoice(s,isNew){
- openModal(receiptHTML(s)+'<div class="row" style="margin-top:1rem"><button class="btn" id="mClose" style="flex:1">'+(isNew?'New sale':'Close')+'</button></div>');
- $('mClose').onclick=closeModal;
+ openModal(receiptHTML(s)+'<div class="row" style="margin-top:1rem"><button class="btn" id="mClose" style="flex:1">'+(isNew?'New sale':'Close')+'</button><button class="btn sec" id="mPrint">🖨 Print</button></div>');
+ $('mClose').onclick=closeModal;$('mPrint').onclick=function(){printInvoice(s,true)};
 }
 
 /* STOCK + PURCHASES */
@@ -1777,8 +1907,8 @@ function renderReport(){
 }
 function viewSale(id){
  var s=S.sales.filter(function(x){return x.id===id})[0];if(!s)return;
- openModal(receiptHTML(s)+'<div class="row" style="margin-top:1rem">'+(s.void||role()!=='manager'?'':'<button class="btn bad" id="mVoid" style="flex:1">Void</button>')+'<button class="btn sec" id="mClose" style="flex:1">Close</button></div>');
- $('mClose').onclick=closeModal;
+ openModal(receiptHTML(s)+'<div class="row" style="margin-top:1rem">'+(s.void||role()!=='manager'?'':'<button class="btn bad" id="mVoid" style="flex:1">Void</button>')+'<button class="btn sec" id="mPrint">🖨 Print</button><button class="btn sec" id="mClose" style="flex:1">Close</button></div>');
+ $('mClose').onclick=closeModal;$('mPrint').onclick=function(){printInvoice(s,true)};
  if($('mVoid'))$('mVoid').onclick=function(){ask('Void invoice #'+invNo(s)+'? It will be left out of reports and the items go back into stock.','Void invoice',function(){
   s.void=true;s.ops=(s.ops||1)+1;
   if(MODE==='bo'){boVoid(s);return}
@@ -1799,7 +1929,7 @@ function drawItemList(){
   var l=S.items.filter(function(i){if(i.cat!==c||i.kind!=='sale')return false;var t=(i.name+' '+c).toLowerCase();return w.every(function(x){return t.indexOf(x)>=0})});
   if(!l.length)return;found+=l.length;
   h+='<div style="margin-top:0.75rem;font-weight:700;color:var(--accent)">'+esc(c)+'</div>';
-  l.forEach(function(i,k){h+='<div class="itemrow"><div class="n">'+esc(i.name)+(PH[i.id]?' 📷':'')+(menuOn(i)?'':' <span class="tagm">not on menu</span>')+itemSub(i)+'</div><b>'+money(i.price)+'</b>'+(w.length?'':'<span class="mv"><button data-mu="'+i.id+'" aria-label="Move up"'+(k===0?' disabled':'')+'>▲</button><button data-md="'+i.id+'" aria-label="Move down"'+(k===l.length-1?' disabled':'')+'>▼</button></span>')+'<button class="btn sec sm" data-e="'+i.id+'">Edit</button></div>'});
+  l.forEach(function(i,k){h+='<div class="itemrow"><div class="n">'+esc(i.name)+(PH[i.id]?' 📷':'')+(i.printer&&findPrinter(i.printer)?' <span class="tagm">🖨 '+esc(findPrinter(i.printer).name)+'</span>':'')+(menuOn(i)?'':' <span class="tagm">not on menu</span>')+itemSub(i)+'</div><b>'+money(i.price)+'</b>'+(w.length?'':'<span class="mv"><button data-mu="'+i.id+'" aria-label="Move up"'+(k===0?' disabled':'')+'>▲</button><button data-md="'+i.id+'" aria-label="Move down"'+(k===l.length-1?' disabled':'')+'>▼</button></span>')+'<button class="btn sec sm" data-e="'+i.id+'">Edit</button></div>'});
  });
  if(!found&&w.length)h='<div style="color:var(--mute);margin-top:0.75rem">No items match “'+esc(itemQ)+'”.</div>';
  box.innerHTML=h;
@@ -1824,11 +1954,13 @@ function renderItems(){
 else h+='<input id="itemQ" type="search" placeholder="🔍 Search items" autocomplete="off" value="'+esc(itemQ)+'" style="width:100%;margin:0.25rem 0 0.25rem">';
 h+='<div id="itemList"></div>';
 h+='</div>';
+ h+=printersCard();
  h+=usersCard();
  var mn=0,mp=0;S.items.forEach(function(i){if(i.kind==='sale'&&menuOn(i)){mn++;if(PH[i.id])mp++}});
  h+='<div class="card"><h3>Customer menu (QR code)</h3><div class="note" style="margin:0 0 0.625rem">'+mn+' item'+(mn===1?'':'s')+' show on the menu, '+mp+' with a photo. Choose what shows and add photos when you edit an item.</div><div id="ghStat" style="font-weight:600;margin-bottom:0.625rem"></div><div class="row">'+(ghOn()?'<button class="btn" id="pubMenu">Publish now</button><a class="btn sec" id="openMenu" target="_blank" rel="noopener" href="'+esc(menuUrl())+'" style="text-decoration:none;display:inline-flex;align-items:center">Open menu</a><button class="btn sec" id="ghSet">Settings</button><button class="btn sec" id="pubFile">Save file</button>':'<button class="btn" id="ghSet">Set up automatic publishing</button><button class="btn sec" id="pubMenu">Publish as a file</button>')+'</div></div>';
  h+=(MODE==='bo'?boDevCard():'')+'<div class="card"><h3>Backup</h3><div class="note" style="margin:0 0 0.625rem">Everything is saved automatically on this device and works with no internet. It is kept only on this device, so make a backup copy regularly and keep it in Notes or email it to yourself.<br><b>App version '+APP_VER+'</b> · <b>Last backup: '+(S.lastBackup?fmtDT(S.lastBackup):'never')+'</b></div><div class="row"><button class="btn sec sm" id="bkExport">Backup data</button><button class="btn sec sm" id="bkImport">Restore backup</button><button class="btn sec sm" id="csvExport">Sales as CSV</button></div></div>';
  $('itemsView').innerHTML=h;
+ wirePrinters();
  $('sizeSeg').querySelectorAll('button').forEach(function(b){b.onclick=function(){setSize(+b.dataset.z);renderItems()}});
  $('saveStore').onclick=function(){S.store=$('storeName').value.trim()||'Kiosk';save();if(MODE==='bo')boHi();else $('storeTitle').textContent=S.store;toast('Saved')};
  $('saveRate').onclick=function(){var r=parseFloat($('rate').value);if(isNaN(r)||r<=0){toast('Enter a valid rate');return}S.rate=r;save();toast('Rate saved')};
@@ -1993,8 +2125,8 @@ function lastCatGuess(){
 }
 function editItem(id){
  var it=id?findItem(id):null;
- eDraft=it?{id:it.id,name:it.name,price:String(it.price),cat:it.cat,recipe:(it.recipe||[]).map(function(r){return {itemId:r.itemId,qty:String(r.qty),q:''}}),margin:'',menu:menuOn(it),photo:undefined}
-  :{id:null,name:'',price:'',cat:lastCatGuess(),recipe:[],margin:'',menu:true,photo:undefined};
+ eDraft=it?{id:it.id,name:it.name,price:String(it.price),cat:it.cat,recipe:(it.recipe||[]).map(function(r){return {itemId:r.itemId,qty:String(r.qty),q:''}}),margin:'',menu:menuOn(it),printer:it.printer||'',photo:undefined}
+  :{id:null,name:'',price:'',cat:lastCatGuess(),recipe:[],margin:'',menu:true,printer:'',photo:undefined};
  if(!it)eDraft.menu=menuOn({cat:eDraft.cat});
  renderEdit();
 }
@@ -2004,6 +2136,7 @@ function renderEdit(){
  '<div class="f"><label for="iName">Name</label><input id="iName" value="'+esc(d.name)+'" placeholder="e.g. Espresso"></div>'+
  '<div class="f"><label for="iPrice">Selling price (USD)</label><input id="iPrice" type="number" inputmode="decimal" step="0.01" min="0" value="'+esc(d.price)+'" placeholder="0.00"></div>'+
  '<div class="f"><label for="iCat">Category</label><select id="iCat">'+S.cats.map(function(c){return '<option'+(d.cat===c?' selected':'')+'>'+esc(c)+'</option>'}).join('')+'</select></div>';
+ h+='<div class="f"><label for="iPrn">Send order to printer (kitchen / bar)</label><select id="iPrn"><option value="">None (no kitchen ticket)</option>'+orderPrinters().map(function(p){return '<option value="'+esc(p.id)+'"'+(d.printer===p.id?' selected':'')+'>'+esc(p.name)+'</option>'}).join('')+'</select>'+(orderPrinters().length?'':'<div class="note" style="margin:0.25rem 0 0">No order printers yet. Add them in Back office → Printers.</div>')+'</div>';
  var curPh=d.photo!==undefined?d.photo:(d.id?PH[d.id]:'');
  h+='<div class="f"><div class="chkrow"><input type="checkbox" id="iMenu"'+(d.menu?' checked':'')+'><label for="iMenu">Show on the customer menu</label></div></div>'+
   '<div class="f"><label>Photo for the menu</label><div class="phrow"><img id="iPh" class="phimg" alt=""'+(curPh?' src="'+curPh+'"':' hidden')+'><button class="btn sec sm" id="iPhBtn" type="button">📷 Take / choose photo</button><button class="btn bad sm" id="iPhDel" type="button"'+(curPh?'':' hidden')+'>Remove</button><input type="file" id="iPhFile" accept="image/*" hidden></div></div>';
@@ -2039,6 +2172,7 @@ function wireEdit(){
  $('iPrice').oninput=function(){d.price=this.value;recInfo()};
  $('iCat').onchange=function(){d.cat=this.value};
  $('iMenu').onchange=function(){d.menu=this.checked};
+ $('iPrn').onchange=function(){d.printer=this.value};
  $('iPhBtn').onclick=function(){$('iPhFile').click()};
  $('iPhFile').onchange=function(){var f=this.files[0];if(!f)return;shrinkPhoto(f,function(u){if(!u){toast('Could not read that photo');return}d.photo=u;$('iPh').src=u;$('iPh').hidden=false;$('iPhDel').hidden=false})};
  $('iPhDel').onclick=function(){d.photo='';$('iPh').hidden=true;$('iPh').removeAttribute('src');this.hidden=true};
@@ -2071,7 +2205,7 @@ function wireEdit(){
   if(!n){toast('Enter a name');return}
   if(isNaN(p)||p<0){toast('Enter a valid price');return}
   var rec=d.recipe.filter(function(l){return num(l.qty)>0&&findItem(l.itemId)}).map(function(l){return {itemId:l.itemId,qty:num(l.qty)}});
-  var f={name:n,price:Math.round(p*100)/100,cat:d.cat,kind:'sale',noSale:false,recipe:rec,track:false,unit:'pcs',stock:0,cost:0,menu:d.menu};
+  var f={name:n,price:Math.round(p*100)/100,cat:d.cat,kind:'sale',noSale:false,recipe:rec,track:false,unit:'pcs',stock:0,cost:0,menu:d.menu,printer:d.printer||''};
   if(d.id){var it=findItem(d.id);for(var k in f)it[k]=f[k]}else{f.id=uid();S.items.push(f)}
   var pid=d.id||f.id;if(d.photo)phPut(pid,d.photo);else if(d.photo==='')phDel(pid);
   lastItemCat=d.cat;saveUi();
