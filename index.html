@@ -1136,8 +1136,8 @@ function unsentCount(){var n=0;for(var id in cart)if(unsentQ(id)>0.0005)n++;retu
 function kitBtn(){
  var b=$('sendKit');if(!b)return;
  var has=false;for(var id in cart){var it=findItem(id);if(it&&it.printer&&findPrinter(it.printer))has=true}
- b.hidden=!has;var n=unsentCount();b.disabled=!n;b.textContent=n?'🍳 Send order ('+n+' new)':'🍳 Order sent ✓';
- b.onclick=function(){var k=kitchenSend(false);if(k)toast('Sent to '+k+' printer'+(k>1?'s':''));renderCart()};
+ var any=Object.keys(cart).length>0;b.hidden=!any;var n=unsentCount();b.disabled=!n&&has;b.textContent=!has?'🍳 ORDER':(n?'🍳 ORDER ('+n+' new)':'🍳 Order sent ✓');
+ b.onclick=function(){if(!has){toast('No printer chosen for these items. Set it in Items, or in Back office → Printers.');return}var k=kitchenSend(false);if(k)toast('Order sent to '+k+' printer'+(k>1?'s':''));renderCart()};
 }
 function kitchenSend(quiet){
  var groups={},id;
@@ -1599,7 +1599,7 @@ $('cash').oninput=updateChange;
 $('clearLast').onclick=function(){var e=cartOrder.pop();if(e)dropAmt(e.id,e.q);renderSale()};
 $('clearAll').onclick=function(){cart={};cartOrder=[];notes={};sent={};disc=null;qtyBuf='';updateNumpad();$('cash').value='';renderSale()};
 $('discBtn').onclick=discountDialog;
-$('checkout').onclick=function(){
+function doCheckout(){
  var lines=[];for(var id in cart){var it=findItem(id);if(it){
   var ln={itemId:id,name:it.name,price:it.price,cost:Math.round(itemCost(it)*10000)/10000,qty:cart[id],cat:it.cat};
   if(it.recipe&&it.recipe.length){var cq=cart[id];ln.used=it.recipe.map(function(r){return {id:r.itemId,qty:Math.round(r.qty*cq*1000)/1000}})}
@@ -1607,7 +1607,6 @@ $('checkout').onclick=function(){
  }}
  if(!lines.length)return;
  lines.forEach(function(l){if(notes[l.itemId])l.note=notes[l.itemId]});
- kitchenSend(true);
  var total=0;lines.forEach(function(l){total+=l.price*l.qty});
  var cashL=parseFloat($('cash').value);
  var da=Math.min(discAmt(),total);
@@ -1627,6 +1626,14 @@ $('checkout').onclick=function(){
  showInvoice(sale,true);
  autoInvoice(sale);
  if(warn.length)toast('Out of stock: '+warn.join(', '));
+}
+$('checkout').onclick=function(){
+ if(unsentCount()>0){
+  openModal('<h3>Orders not sent</h3><div class="note" style="margin:0 0 0.875rem">Some items were not sent to the kitchen / bar yet.</div><div class="row"><button class="btn" id="cxS" style="flex:1">Send them &amp; checkout</button></div><div class="row" style="margin-top:0.5rem"><button class="btn sec" id="cxN" style="flex:1">Checkout without sending</button><button class="btn sec" id="cxC">Back</button></div>');
+  $('cxS').onclick=function(){kitchenSend(true);closeModal();doCheckout()};
+  $('cxN').onclick=function(){closeModal();doCheckout()};
+  $('cxC').onclick=closeModal;
+ }else doCheckout();
 };
 
 /* INVOICE */
