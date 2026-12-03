@@ -1510,7 +1510,10 @@ function buildNumpad(){
 function addUnits(id,n){n=r3(n);cart[id]=r3((cart[id]||0)+n);var w=Math.floor(n+1e-9),f=r3(n-w),k;for(k=0;k<w;k++)cartOrder.push({id:id,q:1});if(f>0)cartOrder.push({id:id,q:f})}
 function dropAmt(id,q){cart[id]=r3((cart[id]||0)-q);if(cart[id]<=0.0005){delete cart[id];delete notes[id];delete sent[id]}else if((sent[id]||0)>cart[id])sent[id]=cart[id]}
 function addUnit(id){addUnits(id,1)}
+function lockedMsg(){toast('Already ordered. Only a manager can cancel it. After payment, a manager can void the invoice in the report.')}
+function isLocked(id,q){return role()!=='manager'&&(cart[id]||0)-q<(sent[id]||0)-0.0005}
 function removeUnit(id){if(!cart[id])return;var k=-1,j;for(j=cartOrder.length-1;j>=0;j--)if(cartOrder[j].id===id){k=j;break}
+ if(isLocked(id,k>=0?cartOrder[k].q:cart[id])){lockedMsg();return}
  if(k>=0){var q=cartOrder[k].q;cartOrder.splice(k,1);dropAmt(id,q)}else{delete cart[id];delete notes[id];delete sent[id]}}
 function stockLine(i){
  var cm=canMake(i);
@@ -1596,8 +1599,8 @@ function updateChange(){
  if(!isNaN(cl)&&cl>0&&t>0){$('changeRow').hidden=false;$('change').textContent=cl>=tl?fmtLL(cl-tl):'Short '+fmtLL(tl-cl)}else $('changeRow').hidden=true;
 }
 $('cash').oninput=updateChange;
-$('clearLast').onclick=function(){var e=cartOrder.pop();if(e)dropAmt(e.id,e.q);renderSale()};
-$('clearAll').onclick=function(){cart={};cartOrder=[];notes={};sent={};disc=null;qtyBuf='';updateNumpad();$('cash').value='';renderSale()};
+$('clearLast').onclick=function(){var e=cartOrder[cartOrder.length-1];if(e&&isLocked(e.id,e.q)){lockedMsg();return}cartOrder.pop();if(e)dropAmt(e.id,e.q);renderSale()};
+$('clearAll').onclick=function(){if(role()!=='manager'){for(var k in sent)if(sent[k]>0.0005){lockedMsg();return}}cart={};cartOrder=[];notes={};sent={};disc=null;qtyBuf='';updateNumpad();$('cash').value='';renderSale()};
 $('discBtn').onclick=discountDialog;
 function doCheckout(){
  var lines=[];for(var id in cart){var it=findItem(id);if(it){
